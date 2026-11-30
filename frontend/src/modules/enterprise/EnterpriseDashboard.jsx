@@ -7,7 +7,8 @@ import { ReminderList } from "./enterpriseWidgets";
 import { FNT, MUT, field } from "../inventory/components/contactGlassTokens";
 import { Btn, Check, ErrorLine, Input, Modal, Panel, Select, Stat, Table, Tag } from "../database/dbUi";
 import { OfficeDialog } from "./enterpriseForms";
-import { SEVERITY_TONE, STATUS_TONE, useEnterpriseMeta } from "./enterpriseHelpers";
+import { PeriodPicker } from "./EnterpriseOfficePage";
+import { SEVERITY_TONE, STATUS_TONE, currentFinancialYear, periodParams, statusLabel, useEnterpriseMeta } from "./enterpriseHelpers";
 import { useLoader } from "../database/dbHelpers";
 import { fmtDate, money, titleCase } from "../database/dbHelpers";
 
@@ -20,7 +21,8 @@ import { fmtDate, money, titleCase } from "../database/dbHelpers";
 const EnterpriseDashboard = () => {
   const navigate = useNavigate();
   const meta = useEnterpriseMeta();
-  const { data, error, setError, reload } = useLoader(() => Promise.all([getEnterpriseDashboard(), listOffices(), listEnterpriseReminders()]), []);
+  const [period, setPeriod] = useState({ period: "MONTH", financialYear: currentFinancialYear(), from: "", to: "" });
+  const { data, error, setError, reload } = useLoader(() => Promise.all([getEnterpriseDashboard(periodParams(period)), listOffices(), listEnterpriseReminders()]), [period.period, period.financialYear, period.from, period.to]);
   const dash = data?.[0] || null;
   const offices = data?.[1]?.offices || [];
   const reminders = data?.[2]?.reminders || [];
@@ -43,16 +45,64 @@ const EnterpriseDashboard = () => {
       <ErrorLine message={error} />
       {dash ? (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Offices" value={dash.portfolio.offices} note={`${dash.portfolio.occupied} occupied · ${dash.portfolio.vacant} vacant`} />
+          {/* Portfolio overview (10.1): occupancy % = occupied ÷ total × 100. */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+            <Stat label="Total offices" value={dash.portfolio.offices} />
+            <Stat label="Occupied" value={dash.portfolio.occupied} tone="ok" note={dash.portfolio.notice ? `${dash.portfolio.notice} on notice` : undefined} />
+            <Stat label="Vacant" value={dash.portfolio.vacant} tone={dash.portfolio.vacant ? "bad" : "mute"} />
+            <Stat label="Under fit-out" value={dash.portfolio.fitOut} tone="info" />
+            <Stat label="Ready for occupancy" value={dash.portfolio.ready} tone="vio" />
+            <Stat label="Under maintenance" value={dash.portfolio.underMaintenance} />
             <Stat label="Occupancy" value={`${dash.portfolio.occupancyPercent}%`} tone="ok" />
+            <Stat label="Vacancy" value={`${dash.portfolio.vacancyPercent}%`} tone={dash.portfolio.vacancyPercent ? "warn" : "mute"} />
+          </div>
+
+          {/* Financial overview for the chosen period (10.2). Taxes, deposits and investment are kept on their own lines. */}
+          <Panel title={`Financial overview · ${dash.range?.from ? `${fmtDate(dash.range.from)} – ${fmtDate(dash.range.to)}` : "all time"}`} icon={Wallet} action={<PeriodPicker value={period} onChange={setPeriod} />}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Stat label="Rent payable to landlords" value={money(dash.statement?.expenses?.rent)} tone="warn" />
+              <Stat label="Rent receivable from tenants" value={money(dash.statement?.revenue?.rent)} tone="info" />
+              <Stat label="Maintenance" value={money(dash.statement?.expenses?.maintenance)} note={`Billed to tenants ${money(dash.statement?.revenue?.maintenance)}`} />
+              <Stat label="Electricity" value={money(dash.statement?.expenses?.electricity)} />
+              <Stat label="Other recurring" value={money((dash.statement?.expenses?.otherCharges || 0) + (dash.statement?.expenses?.otherRecurring || 0))} />
+              <Stat label="Revenue" value={money(dash.statement?.revenue?.total)} tone="info" />
+              <Stat label="TDS" value={money(dash.statement?.tax?.tdsByTenantsExpected)} note={`Deducted by tenants · we deduct ${money(dash.statement?.tax?.tdsWeDeductExpected)}`} />
+              <Stat label="GST" value={money(dash.statement?.tax?.gstCollected)} note={`Collected · paid ${money(dash.statement?.tax?.gstPaid)}`} />
+              <Stat label="Deposits paid to landlords" value={money(dash.statement?.deposits?.paidToLandlord)} note={`Collected from tenants ${money(dash.statement?.deposits?.collectedFromTenant)}`} />
+              <Stat label="Fit-out investment" value={money(dash.statement?.investment?.total)} note={`All time ${money(dash.investment?.total)}`} />
+              <Stat label="Operating contribution" value={money(dash.statement?.contribution)} tone={(dash.statement?.contribution || 0) >= 0 ? "ok" : "bad"} note={`Vacancy cost ${money(dash.statement?.vacancy?.cost)}`} />
+              <Stat label="Profit / loss" value={money(dash.statement?.profitLoss)} tone={(dash.statement?.profitLoss || 0) >= 0 ? "ok" : "bad"} note="After registration and investment" />
+            </div>
+          </Panel>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <Stat label="Pay landlords this month" value={money(dash.thisMonth.payable)} tone="warn" note={`Overdue ${money(dash.overdue.payable)}`} />
             <Stat label="Collect this month" value={money(dash.thisMonth.receivable)} tone="info" note={`Overdue ${money(dash.overdue.receivable)}`} />
             <Stat label="Next 30 days" value={`${dash.upcoming30.items} items`} tone="vio" note={`Pay ${money(dash.upcoming30.payable)} · collect ${money(dash.upcoming30.receivable)}`} />
-            <Stat label="Contribution / month" value={money(dash.monthlyContribution)} tone={dash.monthlyContribution >= 0 ? "ok" : "bad"} note="Estimate: tenant rent − owner rent" />
+            <Stat label="Contribution / month" value={money(dash.monthlyContribution)} tone={dash.monthlyContribution >= 0 ? "ok" : "bad"} note="Estimate for this month" />
+            <Stat label="Vacancy holding cost" value={money(dash.holding?.monthly)} tone="bad" note={`per month now · ${money(dash.holding?.accumulated)} so far`} />
             <Stat label="Deposits with landlords" value={money(dash.deposits.heldByLandlords)} />
             <Stat label="Deposits owed to tenants" value={money(dash.deposits.owedToTenants)} />
             <Stat label="Fit-out" value={money(dash.fitOut.actual)} tone={dash.fitOut.actual > dash.fitOut.budget ? "bad" : "a"} note={`Budget ${money(dash.fitOut.budget)}`} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Panel title={`Upcoming vacancies · ${(dash.upcomingVacancies || []).length}`} icon={AlertTriangle}>
+              <Table rows={dash.upcomingVacancies || []} rowKey={(v) => `${v.officeId}-${v.date}`} empty="No tenant expected to leave in the next 90 days" columns={[
+                { key: "o", label: "Office", render: (v) => <Link to={`/enterprise/offices/${v.officeId}`} className="font-semibold" style={{ color: "var(--g-b)" }}>{v.officeName}</Link> },
+                { key: "t", label: "Tenant", render: (v) => v.tenantName || "–" },
+                { key: "d", label: "Vacating", render: (v) => fmtDate(v.date) },
+                { key: "n", label: "", render: (v) => (v.onNotice ? <Tag tone="warn">On notice</Tag> : <Tag tone="mute">Agreement ends</Tag>) },
+              ]} />
+            </Panel>
+            <Panel title="Office-wise contribution" icon={Landmark}>
+              <Table rows={dash.officeStatements || []} rowKey={(o) => o.officeId} onRow={(o) => navigate(`/enterprise/offices/${o.officeId}`)} empty="No offices" columns={[
+                { key: "o", label: "Office", render: (o) => <span><b>{o.name}</b><div className="text-[11px]" style={FNT}>{statusLabel(o.status)}</div></span> },
+                { key: "r", label: "Revenue", right: true, render: (o) => money(o.revenue?.total) },
+                { key: "e", label: "Expenses", right: true, render: (o) => money(o.expenses?.total) },
+                { key: "c", label: "Contribution", right: true, render: (o) => <b style={{ color: o.contribution < 0 ? "var(--g-bad, #dc2626)" : undefined }}>{money(o.contribution)}</b> },
+              ]} />
+            </Panel>
           </div>
 
           <Panel title={`Reminders · ${reminders.length} open`} icon={BellRing} action={<Btn onClick={checkNow}>Check now</Btn>}>

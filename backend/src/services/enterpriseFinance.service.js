@@ -28,6 +28,71 @@ const addMonths = (d, n) => {
   return target;
 };
 const iso = (d) => (d ? startOfDay(d).toISOString().slice(0, 10) : "");
+const daysInMonth = (d) => { const x = startOfDay(d); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate(); };
+
+/* ------------------------------------------------- tenure and notice -- */
+
+/*
+ * Agreement tenure / lock-in as years and months (4.3): 11 months, 1 year 11
+ * months, 9 years. The last day is the day before the same date that many
+ * months on (1 Jan 2026 + 11 months -> 30 Nov 2026).
+ */
+const monthsFrom = (years, months) => (Number(years) || 0) * 12 + (Number(months) || 0);
+const splitMonths = (total) => ({ years: Math.floor((Number(total) || 0) / 12), months: (Number(total) || 0) % 12 });
+const tenureLabel = (total) => {
+  if (!total) return "";
+  const { years, months } = splitMonths(total);
+  return [years ? `${years} year${years > 1 ? "s" : ""}` : "", months ? `${months} month${months > 1 ? "s" : ""}` : ""].filter(Boolean).join(" ");
+};
+const endAfterMonths = (start, months) => (start && Number(months) > 0 ? addDays(addMonths(start, Number(months)), -1) : null);
+
+/* Expected vacating date from the notice start and its length (11): the last day of notice. */
+const noticeEndDate = (activationDate, { months = null, days = null } = {}) => {
+  if (!activationDate) return null;
+  if (Number(months) > 0) return endAfterMonths(activationDate, Number(months));
+  if (Number(days) > 0) return addDays(activationDate, Number(days) - 1);
+  return null;
+};
+
+/* Indian financial year (April to March) a date falls in, e.g. "2026-27". */
+const financialYearOf = (d) => {
+  const x = startOfDay(d);
+  const start = x.getUTCMonth() >= 3 ? x.getUTCFullYear() : x.getUTCFullYear() - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+};
+const financialYearRange = (fy) => {
+  const start = Number(String(fy).slice(0, 4));
+  if (!start) return null;
+  return { from: new Date(Date.UTC(start, 3, 1)), to: new Date(Date.UTC(start + 1, 2, 31)) };
+};
+
+/* -------------------------------------------------------- escalation -- */
+
+/*
+ * A repeating escalation (4.2): percent on the rent in force, every N months
+ * from the first effective date, up to the agreement end (or 10 years when
+ * open-ended). Generated rows are marked auto; rows typed in by hand stay.
+ */
+const expandEscalationRule = (agreement) => {
+  const rule = agreement.escalationRule || {};
+  const percent = Number(rule.percent);
+  const every = Number(rule.everyMonths);
+  if (!(percent > 0) || !(every > 0) || !rule.firstEffectiveDate) return [];
+  const ends = [agreement.endDate, agreement.billingEndDate].filter(Boolean).map(startOfDay);
+  const last = ends.length ? new Date(Math.min(...ends.map((d) => d.getTime()))) : addMonths(rule.firstEffectiveDate, 120);
+  const out = [];
+  for (let k = 0; k < 120; k += 1) {
+    const date = addMonths(rule.firstEffectiveDate, k * every);
+    if (date > last) break;
+    out.push({ effectiveDate: date, method: "PERCENT", value: percent, base: "CURRENT_RENT", note: `${percent}% every ${tenureLabel(every)}`, auto: true });
+  }
+  return out;
+};
+/* Hand-entered escalations plus the rule's generated ones (rule rows replace old auto rows). */
+const mergeEscalations = (agreement) => [
+  ...(agreement.escalations || []).filter((e) => !e.auto),
+  ...expandEscalationRule(agreement),
+].sort((a, b) => new Date(a.effectiveDate) - new Date(b.effectiveDate));
 
 /* ------------------------------------------------------------- rent -- */
 
@@ -51,7 +116,14 @@ const rentOn = (agreement, date) => {
 const escalationSchedule = (agreement) => [...(agreement.escalations || [])]
   .filter((e) => e.effectiveDate)
   .sort((a, b) => new Date(a.effectiveDate) - new Date(b.effectiveDate))
-  .map((e) => ({ effectiveDate: e.effectiveDate, method: e.method, value: e.value, rentBefore: rentOn(agreement, addDays(e.effectiveDate, -1)), rentAfter: rentOn(agreement, e.effectiveDate), note: e.note || "" }));
+  .map((e) => ({ effectiveDate: e.effectiveDate, method: e.method, value: e.value, rentBefore: rentOn(agreement, addDays(e.effectiveDate, -1)), rentAfter: rentOn(agreement, e.effectiveDate), note: e.note || "", auto: Boolean(e.auto) }));
+
+/* Monthly maintenance in rupees (4.1): fixed amount, or rate per sq ft x area. */
+const maintenanceMonthly = (m = {}) => {
+  if (m?.method === "FIXED") return round2(Number(m.amount) || 0);
+  if (m?.method === "PER_SQFT") return round2((Number(m.rate) || 0) * (Number(m.area) || 0));
+  return 0;
+};
 
 /* --------------------------------------------------------- schedule -- */
 
@@ -105,7 +177,7 @@ const monthlyPeriods = (start, end) => {
 const buildSchedule = (agreement, { today = new Date() } = {}) => {
   const items = [];
   const end = scheduleEnd(agreement, today);
-  const gst = Number(agreement.gstPercent) || 0;
+  const gst = agreement.gstApplicable === false ? 0 : Number(agreement.gstPercent) || 0;
   const tds = Number(agreement.tdsPercent) || 0;
   const push = (chargeType, label, p, gross) => {
     const g = round2(gross);
@@ -135,8 +207,9 @@ const buildSchedule = (agreement, { today = new Date() } = {}) => {
     });
   }
   const chargeStart = agreement.commencementDate || agreement.rentCommencementDate;
-  if (chargeStart && agreement.maintenance?.method === "FIXED" && Number(agreement.maintenance.amount) > 0) {
-    monthlyPeriods(chargeStart, end).forEach((p) => push("MAINTENANCE", "Maintenance", p, Number(agreement.maintenance.amount) * p.fraction));
+  const maintenance = maintenanceMonthly(agreement.maintenance);
+  if (chargeStart && maintenance > 0) {
+    monthlyPeriods(chargeStart, end).forEach((p) => push("MAINTENANCE", "Maintenance", p, maintenance * p.fraction));
   }
   (agreement.otherCharges || []).forEach((c) => {
     if (c.frequency === "ONE_TIME") {
@@ -292,9 +365,13 @@ const fitOutSummary = (office = {}, expenses = []) => {
   const budget = office.fitOutBudget === null || office.fitOutBudget === undefined ? null : round2(office.fitOutBudget);
   const byCategory = {};
   rows.forEach((e) => { byCategory[e.category || "OTHER"] = round2((byCategory[e.category || "OTHER"] || 0) + (Number(e.amount) || 0)); });
+  // An electricity connection the company paid for is part of the setup investment (5.1).
+  const electricityConnection = office.electricityConnection === "NO" ? round2(Number(office.electricityConnectionCost) || 0) : 0;
   return {
     budget,
     actual,
+    electricityConnection,
+    totalInvestment: round2(actual + electricityConnection),
     variance: budget === null ? null : round2(budget - actual),
     overBudget: budget !== null && actual > budget,
     vendorPaid: paid,
@@ -320,18 +397,248 @@ const currentRent = (a, today) => agreementEffective(a, today)
   && (!a.rentCommencementDate || startOfDay(a.rentCommencementDate) <= startOfDay(today))
   && !(a.rentFreePeriods || []).some((r) => startOfDay(today) >= startOfDay(r.startDate) && startOfDay(today) <= startOfDay(r.endDate)) ? rentOn(a, today) : 0;
 
-const officeMetrics = ({ ownerAgreement = null, tenantAgreement = null, fitOut = null, today = new Date() } = {}) => {
+/* Monthly recurring charges (other than rent and maintenance) on an effective agreement. */
+const monthlyOtherCharges = (a, today) => (agreementEffective(a, today)
+  ? round2((a.otherCharges || []).filter((c) => c.frequency !== "ONE_TIME").reduce((s, c) => s + (Number(c.amount) || 0), 0)) : 0);
+const currentMaintenance = (a, today) => (agreementEffective(a, today) ? maintenanceMonthly(a.maintenance) : 0);
+
+/*
+ * What holding the office costs for one month (8.1): landlord rent, building
+ * maintenance, electricity the company pays while it is empty, and other
+ * recurring costs. Each line follows the contract on that date - a rent-free
+ * month costs no rent, and electricity stops once the tenant takes possession.
+ */
+const monthlyHoldingCost = ({ office = {}, ownerAgreement = null, tenantAgreement = null, date = new Date() } = {}) => {
+  const rent = currentRent(ownerAgreement, date);
+  const maintenance = currentMaintenance(ownerAgreement, date);
+  const handedOver = tenantAgreement?.possessionDate && startOfDay(tenantAgreement.possessionDate) <= startOfDay(date);
+  const electricity = office.electricity?.applicable && !handedOver ? round2(Number(office.electricity.monthlyAmount) || 0) : 0;
+  const other = round2((Number(office.otherMonthlyExpense) || 0) + monthlyOtherCharges(ownerAgreement, date));
+  return { rent, maintenance, electricity, other, total: round2(rent + maintenance + electricity + other) };
+};
+
+/* The office's statuses as dated periods; an office without history has its current status since it was created. */
+const statusPeriods = (office = {}, today = new Date()) => {
+  const rows = [...(office.statusHistory || [])].filter((h) => h.status && h.from).sort((a, b) => new Date(a.from) - new Date(b.from));
+  if (!rows.length) return [{ status: office.operationalStatus, from: startOfDay(office.createdAt || today), to: null }];
+  return rows.map((h, i) => ({ status: h.status, from: startOfDay(h.from), to: h.to ? startOfDay(h.to) : rows[i + 1] ? addDays(rows[i + 1].from, -1) : null }));
+};
+
+/*
+ * Vacancy holding cost (8.1): every day the office sat in a holding status
+ * (fit-out, ready, under maintenance, between tenants) costs that day's share
+ * of the month's holding cost. Uses the real status dates (8.2), clipped to a
+ * date range when one is given.
+ */
+const vacancyCost = ({ office = {}, ownerAgreement = null, tenantAgreement = null, ledger = [], from = null, to = null, today = new Date() } = {}) => {
+  const end = startOfDay(to && startOfDay(to) < startOfDay(today) ? to : today);
+  // A recorded electricity bill for a month replaces the monthly estimate (5.2).
+  const billFor = new Map();
+  ledger.filter((l) => l.kind === "ELECTRICITY" && (l.billingMonth || l.date)).forEach((l) => {
+    const k = iso(l.billingMonth || l.date).slice(0, 7);
+    billFor.set(k, round2((billFor.get(k) || 0) + (Number(l.amount) || 0)));
+  });
+  const lines = { rent: 0, maintenance: 0, electricity: 0, other: 0 };
+  let days = 0;
+  let vacantSince = null;
+  statusPeriods(office, today).forEach((p) => {
+    if (!E.HOLDING_STATUSES.includes(p.status)) return;
+    const a = from && startOfDay(from) > p.from ? startOfDay(from) : p.from;
+    const b = p.to && p.to < end ? p.to : end;
+    for (let d = a; d <= b && days < 20000; d = addDays(d, 1)) {
+      const m = monthlyHoldingCost({ office, ownerAgreement, tenantAgreement, date: d });
+      const actual = billFor.get(iso(d).slice(0, 7));
+      if (actual !== undefined && office.electricity?.applicable && m.electricity >= 0) {
+        const handedOver = tenantAgreement?.possessionDate && startOfDay(tenantAgreement.possessionDate) <= d;
+        if (!handedOver) m.electricity = actual;
+      }
+      const share = 1 / daysInMonth(d);
+      Object.keys(lines).forEach((k) => { lines[k] += m[k] * share; });
+      days += 1;
+    }
+    if (!p.to) vacantSince = p.from;
+  });
+  Object.keys(lines).forEach((k) => { lines[k] = round2(lines[k]); });
+  const currentlyVacant = E.HOLDING_STATUSES.includes(office.operationalStatus);
+  return {
+    days,
+    months: round2(days / 30.4375),
+    accumulated: round2(lines.rent + lines.maintenance + lines.electricity + lines.other),
+    lines,
+    currentlyVacant,
+    vacantSince: currentlyVacant ? vacantSince : null,
+    monthly: monthlyHoldingCost({ office, ownerAgreement, tenantAgreement, date: today }),
+  };
+};
+
+/*
+ * Operating contribution for the current month (10.3), an estimate:
+ * tenant rent + maintenance + recurring charges billed to the tenant, less
+ * landlord rent, maintenance, recurring charges and the office's other
+ * recurring costs; while the office earns nothing, electricity the company
+ * pays is a cost too. A vacant office shows minus its holding cost. Taxes
+ * (GST, TDS), deposits and fit-out are kept out - they are not operating items.
+ */
+const officeMetrics = ({ office = {}, ownerAgreement = null, tenantAgreement = null, fitOut = null, setupCosts = 0, today = new Date() } = {}) => {
   const ownerRent = currentRent(ownerAgreement, today);
   const tenantRent = currentRent(tenantAgreement, today);
-  const contribution = round2(tenantRent - ownerRent);
-  const actualFitOut = fitOut?.actual || 0;
+  const revenue = round2(tenantRent + currentMaintenance(tenantAgreement, today) + monthlyOtherCharges(tenantAgreement, today));
+  const holding = monthlyHoldingCost({ office, ownerAgreement, tenantAgreement, date: today });
+  const earning = tenantRent > 0;
+  const expenses = round2(holding.rent + holding.maintenance + holding.other + (earning ? 0 : holding.electricity));
+  const contribution = round2(revenue - expenses);
+  const investment = round2((fitOut?.totalInvestment ?? fitOut?.actual ?? 0) + (Number(setupCosts) || 0));
   return {
     ownerRentMonthly: ownerRent,
     tenantRentMonthly: tenantRent,
+    revenueMonthly: revenue,
+    expensesMonthly: expenses,
+    holdingCostMonthly: holding.total,
+    holdingBreakdown: holding,
     operatingContributionMonthly: contribution,
-    paybackMonths: contribution > 0 && actualFitOut > 0 ? round2(actualFitOut / contribution) : null,
-    basis: "Estimate: tenant rent minus owner rent for the current month; maintenance, pass-through charges and deposits excluded. Not statutory profit.",
+    totalInvestment: investment,
+    paybackMonths: contribution > 0 && investment > 0 ? round2(investment / contribution) : null,
+    basis: "Estimate for the current month: tenant rent, maintenance and recurring charges less landlord rent, maintenance and recurring costs (and electricity while empty). GST, TDS, deposits and fit-out are excluded. Not statutory profit.",
   };
+};
+
+/*
+ * Office-wise statement for a date range (10.4). Accrual figures come from the
+ * expected items (by period), cash from recorded payments, and the rest from
+ * the office's own entries. The groups never mix: revenue and operating
+ * expenses make contribution; GST and TDS, deposits and capital investment are
+ * reported on their own lines and are never counted as income or cost.
+ */
+const officeStatement = ({ office = {}, ownerAgreement = null, tenantAgreement = null, obligations = [], transactions = [], ledger = [], from = null, to = null, today = new Date() } = {}) => {
+  const f = from ? startOfDay(from) : null;
+  const t = to ? startOfDay(to) : null;
+  const inRange = (d) => Boolean(d) && (!f || startOfDay(d) >= f) && (!t || startOfDay(d) <= t);
+  const when = (o) => o.periodStart || o.dueDate;
+  const obs = obligations.filter((o) => inRange(when(o)));
+  const sum = (rows, fn) => round2(rows.reduce((a, r) => a + (Number(fn(r)) || 0), 0));
+  const side = (dir, types) => obs.filter((o) => o.direction === dir && (!types || types.includes(o.chargeType)));
+  const rev = side("RECEIVABLE");
+  const pay = side("PAYABLE");
+  const revenue = {
+    rent: sum(side("RECEIVABLE", ["RENT"]), (o) => o.gross),
+    maintenance: sum(side("RECEIVABLE", ["MAINTENANCE"]), (o) => o.gross),
+    other: sum(rev.filter((o) => !["RENT", "MAINTENANCE"].includes(o.chargeType)), (o) => o.gross),
+  };
+  revenue.total = round2(revenue.rent + revenue.maintenance + revenue.other);
+  const led = (kind, dateKey = "date") => ledger.filter((l) => l.kind === kind && inRange(l[dateKey] || l.date));
+  const electricityBills = led("ELECTRICITY", "billingMonth");
+  const agreementExpenses = led("AGREEMENT_EXPENSE");
+  // Other recurring costs typed on the office are an estimate per month in range.
+  const monthsInRange = (() => {
+    const a = f && startOfDay(f) > startOfDay(office.createdAt || f) ? f : startOfDay(office.createdAt || f || today);
+    const b = t && t < startOfDay(today) ? t : startOfDay(today);
+    return b >= a ? (daysBetween(a, b) + 1) / 30.4375 : 0;
+  })();
+  const expenses = {
+    rent: sum(side("PAYABLE", ["RENT"]), (o) => o.gross),
+    maintenance: sum(side("PAYABLE", ["MAINTENANCE"]), (o) => o.gross),
+    electricity: sum(electricityBills, (l) => l.amount),
+    otherCharges: sum(pay.filter((o) => !["RENT", "MAINTENANCE"].includes(o.chargeType)), (o) => o.gross),
+    otherRecurring: round2((Number(office.otherMonthlyExpense) || 0) * monthsInRange),
+  };
+  expenses.total = round2(expenses.rent + expenses.maintenance + expenses.electricity + expenses.otherCharges + expenses.otherRecurring);
+  const contribution = round2(revenue.total - expenses.total);
+  const registration = {
+    owner: sum(agreementExpenses.filter((l) => l.side === "OWNER"), (l) => l.amount),
+    tenant: sum(agreementExpenses.filter((l) => l.side === "TENANT"), (l) => l.amount),
+  };
+  registration.total = round2(registration.owner + registration.tenant);
+  const fitOutRows = led("EXPENSE");
+  const connection = office.electricityConnection === "NO" && (!f || inRange(office.createdAt || today)) ? round2(Number(office.electricityConnectionCost) || 0) : 0;
+  const investment = { fitOut: sum(fitOutRows, (l) => l.amount), electricityConnection: connection };
+  investment.total = round2(investment.fitOut + investment.electricityConnection);
+  const tax = {
+    gstCollected: sum(rev, (o) => o.taxAmount),
+    gstPaid: sum(pay, (o) => o.taxAmount),
+    tdsByTenantsExpected: sum(rev, (o) => o.tdsExpected),
+    tdsByTenantsRecorded: sum(rev, (o) => o.paidTds),
+    tdsWeDeductExpected: sum(pay, (o) => o.tdsExpected),
+    tdsWeDeductRecorded: sum(pay, (o) => o.paidTds),
+  };
+  const txs = transactions.filter((x) => inRange(x.date));
+  const cash = {
+    received: sum(txs.filter((x) => x.direction === "RECEIVABLE"), (x) => x.amount),
+    paid: sum(txs.filter((x) => x.direction === "PAYABLE"), (x) => x.amount),
+    electricityPaid: sum(electricityBills, (l) => l.amountPaid),
+  };
+  const deps = led("DEPOSIT");
+  const dep = (s, types) => sum(deps.filter((l) => l.side === s && types.includes(l.entryType)), (l) => l.amount);
+  const deposits = {
+    paidToLandlord: dep("OWNER", ["PAID"]), refundedByLandlord: dep("OWNER", ["REFUND"]),
+    collectedFromTenant: dep("TENANT", ["COLLECTED"]), refundedToTenant: dep("TENANT", ["REFUND"]),
+  };
+  const vacancy = vacancyCost({ office, ownerAgreement, tenantAgreement, ledger, from: f, to: t, today });
+  return {
+    from: f, to: t,
+    revenue, expenses, contribution, registration, investment, tax, cash, deposits,
+    vacancy: { days: vacancy.days, months: vacancy.months, cost: vacancy.accumulated, lines: vacancy.lines },
+    // Contribution less one-time agreement costs and the capital put in: where the office stands so far.
+    profitLoss: round2(contribution - registration.total - investment.total),
+    // Rent billed to tenants vs cash actually received, net of what tenants withheld as TDS.
+    netRentReceivable: round2(revenue.total + tax.gstCollected - tax.tdsByTenantsExpected),
+    netPayableToLandlord: round2(expenses.rent + expenses.maintenance + expenses.otherCharges + tax.gstPaid - tax.tdsWeDeductExpected),
+  };
+};
+
+/* Add several statements into one portfolio statement. */
+const addStatements = (rows = []) => {
+  const out = {};
+  const addInto = (target, src) => {
+    Object.entries(src || {}).forEach(([k, v]) => {
+      if (typeof v === "number") target[k] = round2((target[k] || 0) + v);
+      else if (v && typeof v === "object" && !(v instanceof Date)) { target[k] = target[k] || {}; addInto(target[k], v); }
+    });
+  };
+  rows.forEach((r) => addInto(out, r));
+  return out;
+};
+
+/*
+ * TDS and GST by side and financial year (6.2, 7): gross, tax, TDS expected
+ * and recorded, and the net cash that should move. Kept apart from revenue.
+ */
+const taxSummary = (obligations = [], records = []) => {
+  const groups = new Map();
+  obligations.forEach((o) => {
+    const fy = financialYearOf(o.periodStart || o.dueDate);
+    const key = `${o.direction}:${fy}`;
+    const g = groups.get(key) || { side: o.direction === "PAYABLE" ? "LANDLORD" : "TENANT", financialYear: fy, gross: 0, gst: 0, tdsExpected: 0, tdsRecorded: 0 };
+    g.gross += Number(o.gross) || 0; g.gst += Number(o.taxAmount) || 0; g.tdsExpected += Number(o.tdsExpected) || 0; g.tdsRecorded += Number(o.paidTds ?? 0) || 0;
+    groups.set(key, g);
+  });
+  return [...groups.values()].map((g) => {
+    const recs = records.filter((r) => r.kind === "TAX" && r.financialYear === g.financialYear && (r.side === (g.side === "LANDLORD" ? "OWNER" : "TENANT")));
+    return {
+      ...g,
+      gross: round2(g.gross), gst: round2(g.gst), tdsExpected: round2(g.tdsExpected), tdsRecorded: round2(g.tdsRecorded),
+      net: round2(g.gross + g.gst - g.tdsExpected),
+      records: recs.length,
+      pendingRecords: recs.filter((r) => ["PENDING", "MISMATCH"].includes(r.taxStatus)).length,
+    };
+  }).sort((a, b) => b.financialYear.localeCompare(a.financialYear) || a.side.localeCompare(b.side));
+};
+
+/*
+ * One row per tenant occupancy of an office (12.2): each tenant agreement is
+ * its own period, and ending one never touches the others.
+ */
+const occupancyPeriod = (a, today = new Date()) => {
+  const from = a.possessionDate || a.commencementDate || a.rentCommencementDate || null;
+  const endedOn = a.occupancyEndedAt || a.vacatingDate || (["TERMINATED", "EXPIRED"].includes(a.status) ? (a.billingEndDate || a.endDate) : null);
+  const expired = a.endDate && startOfDay(a.endDate) < startOfDay(today) && !["RENEWED"].includes(a.status);
+  const to = endedOn || (expired ? a.endDate : null);
+  let status = "ACTIVE";
+  if (a.status === "DRAFT") status = "DRAFT";
+  else if (to && startOfDay(to) < startOfDay(today)) status = "PREVIOUS";
+  else if (a.status === "RENEWED") status = "PREVIOUS";
+  else if (from && startOfDay(from) > startOfDay(today)) status = "UPCOMING";
+  else if (a.status === "NOTICE" || a.notice?.status === "ACTIVE") status = "NOTICE";
+  return { from, to: to || null, expectedEnd: to ? null : (a.notice?.expectedVacatingDate || a.noticeExpiryDate || a.endDate || null), status };
 };
 
 /* ------------------------------------------------------------- alerts -- */
@@ -344,7 +651,7 @@ const within = (date, today, days) => date && daysBetween(today, date) >= 0 && d
  * notice deadlines (kept apart), tenant notice, missing documents, deposits to
  * settle and owner rent running while the office is vacant.
  */
-const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [], deposits = {}, missingDocuments = 0, today = new Date() }) => {
+const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [], deposits = {}, missingDocuments = 0, ledger = [], today = new Date() }) => {
   const t = startOfDay(today);
   const out = [];
   const add = (type, severity, message, date = null, amount = null) => out.push({ type, severity, message, date, amount, officeId: office?._id, officeName: office?.name || "" });
@@ -367,6 +674,22 @@ const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [
     if (a.noticeExpiryDate && daysBetween(t, a.noticeExpiryDate) >= 0) add("NOTICE_RUNNING", "high", `${name}: notice period ends`, a.noticeExpiryDate);
     if (within(a.renewalDecisionDate, t, E.ALERT_WINDOWS.noticeDeadline)) add("RENEWAL_DECISION", "high", `${name}: renewal decision due`, a.renewalDecisionDate);
   });
+  // Notice period (11): on the day it starts, and the vacancy it leads to.
+  const n = tenantAgreement?.notice;
+  if (n?.activationDate && ["SCHEDULED", "ACTIVE"].includes(n.status)) {
+    const since = daysBetween(n.activationDate, t);
+    if (since >= 0 && since <= 7) add("NOTICE_ACTIVATED", "high", "Tenant notice period has started - plan re-letting", n.activationDate);
+  }
+  const vacating = tenantAgreement && ["ACTIVE", "NOTICE"].includes(tenantAgreement.status) && !tenantAgreement.occupancyEndedAt
+    ? (n?.expectedVacatingDate && ["SCHEDULED", "ACTIVE"].includes(n.status) ? n.expectedVacatingDate : tenantAgreement.vacatingDate || tenantAgreement.endDate) : null;
+  if (within(vacating, t, E.UPCOMING_VACANCY_DAYS)) add("UPCOMING_VACANCY", "medium", "Upcoming vacancy - tenant expected to vacate", vacating);
+  // Electricity bills the company owes (5.2).
+  ledger.filter((l) => l.kind === "ELECTRICITY" && l.paymentStatus !== "PAID" && l.dueDate).forEach((l) => {
+    const late = daysBetween(l.dueDate, t);
+    if (late > 0 || within(l.dueDate, t, E.ALERT_WINDOWS.dueSoon)) add("ELECTRICITY_DUE", late > 0 ? "high" : "medium", late > 0 ? "Electricity bill overdue" : "Electricity bill due", l.dueDate, round2((Number(l.amount) || 0) - (Number(l.amountPaid) || 0)));
+  });
+  const pendingTax = ledger.filter((l) => l.kind === "TAX" && ["PENDING", "MISMATCH"].includes(l.taxStatus));
+  if (pendingTax.length) add("TAX_PENDING", "medium", `${pendingTax.length} TDS / GST record(s) pending or mismatched`);
   if (missingDocuments > 0) add("MISSING_DOCUMENTS", "medium", `${missingDocuments} tenant document(s) pending or rejected`);
   ["OWNER", "TENANT"].forEach((side) => {
     const d = deposits[side];
@@ -376,15 +699,36 @@ const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [
   });
   const tenantActive = agreementEffective(tenantAgreement, today);
   const ownerRent = currentRent(ownerAgreement, today);
-  if (ownerRent > 0 && (!tenantActive || E.VACANT_STATUSES.includes(office?.operationalStatus))) {
-    add("VACANT_EXPOSURE", "high", "Office without an effective tenant agreement or marked vacant while owner rent runs", null, ownerRent);
+  // During a notice period the outgoing tenant still pays, so that is not a vacancy.
+  if (ownerRent > 0 && (!tenantActive || E.HOLDING_STATUSES.includes(office?.operationalStatus))) {
+    const holding = monthlyHoldingCost({ office: office || {}, ownerAgreement, tenantAgreement, date: today });
+    add("VACANT_EXPOSURE", "high", `Office earning no rent while the landlord lease runs - holding cost ${holding.total.toLocaleString("en-IN")} a month`, null, holding.total);
   }
   const order = { high: 0, medium: 1, low: 2 };
   return out.sort((a, b) => order[a.severity] - order[b.severity] || (a.date ? new Date(a.date) : Infinity) - (b.date ? new Date(b.date) : Infinity));
 };
 
 module.exports = {
+  daysInMonth,
+  monthsFrom,
+  splitMonths,
+  tenureLabel,
+  endAfterMonths,
+  noticeEndDate,
+  financialYearOf,
+  financialYearRange,
+  expandEscalationRule,
+  mergeEscalations,
+  maintenanceMonthly,
+  monthlyHoldingCost,
+  statusPeriods,
+  vacancyCost,
+  officeStatement,
+  addStatements,
+  taxSummary,
+  occupancyPeriod,
   agreementEffective,
+  currentRent,
   round2,
   startOfDay,
   addMonths,

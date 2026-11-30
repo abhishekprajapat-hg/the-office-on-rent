@@ -12,7 +12,9 @@ const enterpriseLedgerEntrySchema = new mongoose.Schema(
   {
     companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
     officeId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseOffice", required: true },
-    kind: { type: String, enum: ["DEPOSIT", "EXPENSE"], required: true },
+    // DEPOSIT, EXPENSE (fit-out), AGREEMENT_EXPENSE (registration, stamp duty - 4.5),
+    // ELECTRICITY (bills the company pays - 5.2), TAX (TDS / GST records - 6.2, 7).
+    kind: { type: String, enum: E.LEDGER_KINDS, required: true },
     date: { type: Date, required: true },
     amount: { type: Number, required: true, min: 0 },
     // Deposits
@@ -28,6 +30,23 @@ const enterpriseLedgerEntrySchema = new mongoose.Schema(
     warrantyUntil: { type: Date, default: null },
     equipmentDetails: { type: String, maxlength: 1000, default: "" },
     maintenanceUntil: { type: Date, default: null },
+    // Agreement expenses (4.5): which side's agreement and what it was for.
+    expenseType: { type: String, enum: [...E.AGREEMENT_EXPENSE_TYPES, ""], default: "" },
+    paymentDate: { type: Date, default: null },
+    dueDate: { type: Date, default: null },
+    // Electricity (5.2): the month billed, provider, and the bill as seen on the board's portal (5.3).
+    billingMonth: { type: Date, default: null },
+    provider: { type: String, trim: true, maxlength: 200, default: "" },
+    portalAmount: { type: Number, min: 0, default: null },
+    portalCheckedAt: { type: Date, default: null },
+    portalCheckedByName: { type: String, default: "" },
+    // Tax records (6.2, 7): TDS / GST, the financial year and quarter or month, and where it stands.
+    taxType: { type: String, enum: [...E.TAX_TYPES, ""], default: "" },
+    taxStatus: { type: String, enum: [...E.TAX_STATUSES, ""], default: "" },
+    financialYear: { type: String, trim: true, maxlength: 9, default: "" },
+    period: { type: String, trim: true, maxlength: 20, default: "" },
+    baseAmount: { type: Number, min: 0, default: null },
+    rate: { type: Number, min: 0, max: 100, default: null },
     history: { type: [{ at: { type: Date, default: Date.now }, by: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, byName: String, before: mongoose.Schema.Types.Mixed, after: mongoose.Schema.Types.Mixed, _id: false }], default: [] },
     // Both
     reference: { type: String, trim: true, maxlength: 200, default: "" },

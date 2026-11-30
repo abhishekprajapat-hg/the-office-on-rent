@@ -2,15 +2,28 @@ const mongoose = require("mongoose");
 const E = require("../constants/enterprise.constants");
 
 /*
- * One standalone office the company leases long term and lets onward
- * (Enterprise leasing, 2.1). Its address and details live on this record;
- * it does not require a separate Building record. Financial summaries are calculated, not stored.
+ * One office unit the company leases long term and lets onward
+ * (Enterprise leasing, 2.1). `name` is the BUILDING name and `address` the
+ * building address (Enhancement Nov 2026, 2.2); `unit` is the unit / suite
+ * (alphanumeric, e.g. 607A). Units of one building share a buildingKey, so
+ * several units group under one building without a separate record to keep in
+ * step. Financial summaries are calculated, not stored.
  */
+const statusEntrySchema = new mongoose.Schema({
+  status: { type: String, required: true },
+  from: { type: Date, required: true },
+  to: { type: Date, default: null },
+  by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  byName: { type: String, default: "" },
+  note: { type: String, trim: true, maxlength: 300, default: "" },
+}, { _id: false });
 const enterpriseOfficeSchema = new mongoose.Schema(
   {
     companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
     officeCode: { type: String, required: true, trim: true, maxlength: 20 },
+    // Building name (shown as "Building name"); several units can share it.
     name: { type: String, required: true, trim: true, maxlength: 200 },
+    buildingKey: { type: String, trim: true, maxlength: 200, default: "", index: true },
     inventoryId: { type: mongoose.Schema.Types.ObjectId, ref: "Inventory", default: null },
     address: { type: String, trim: true, maxlength: 500, default: "" },
     floor: { type: String, trim: true, maxlength: 40, default: "" },
@@ -26,6 +39,23 @@ const enterpriseOfficeSchema = new mongoose.Schema(
     fitOutStartDate: { type: Date, default: null },
     fitOutExpectedEndDate: { type: Date, default: null },
     fitOutActualEndDate: { type: Date, default: null },
+    // Electricity (5.1, 5.2). Connection: YES = already there, NO = the company paid for one.
+    electricityConnection: { type: String, enum: ["", "YES", "NO"], default: "" },
+    electricityConnectionCost: { type: Number, min: 0, default: null },
+    electricity: {
+      // The company pays the building / board for electricity while the office has no tenant.
+      applicable: { type: Boolean, default: false },
+      billingType: { type: String, enum: ["", ...E.ELECTRICITY_BILLING_TYPES], default: "" },
+      monthlyAmount: { type: Number, min: 0, default: null },
+      provider: { type: String, trim: true, maxlength: 200, default: "" },
+      // IVRS / consumer number on the electricity bill (5.3).
+      consumerNumber: { type: String, trim: true, maxlength: 60, default: "" },
+    },
+    // Other recurring costs the company bears for this office (8.1), per month.
+    otherMonthlyExpense: { type: Number, min: 0, default: 0 },
+    otherMonthlyExpenseNote: { type: String, trim: true, maxlength: 300, default: "" },
+    // Every status with the dates it applied, so holding cost uses real dates (8.2).
+    statusHistory: { type: [statusEntrySchema], default: [] },
     ownerConsentRef: { type: String, trim: true, maxlength: 300, default: "" },
     assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     notes: { type: String, trim: true, maxlength: 3000, default: "" },

@@ -13,6 +13,8 @@ const enterpriseDocumentSchema = new mongoose.Schema(
     companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
     officeId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseOffice", default: null },
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseTenant", default: null },
+    // Landlord KYC (scope OWNER): PAN, Aadhaar, company documents (Enhancement Nov 2026, 3).
+    ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseOwner", default: null },
     // A signatory is a tenant contact; their identity papers are filed against them.
     signatoryId: { type: mongoose.Schema.Types.ObjectId, default: null },
     agreementId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseAgreement", default: null },
@@ -39,5 +41,6 @@ const enterpriseDocumentSchema = new mongoose.Schema(
 );
 enterpriseDocumentSchema.index({ companyId: 1, tenantId: 1, checklistKey: 1, signatoryId: 1 });
 enterpriseDocumentSchema.index({ companyId: 1, officeId: 1 });
+enterpriseDocumentSchema.index({ companyId: 1, ownerId: 1, checklistKey: 1 });
 
 module.exports = mongoose.model("EnterpriseDocument", enterpriseDocumentSchema);

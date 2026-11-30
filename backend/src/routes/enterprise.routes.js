@@ -40,16 +40,22 @@ router.get("/meta", (req, res) => res.json({
   chargeTypes: E.CHARGE_TYPES, chargeFrequencies: E.CHARGE_FREQUENCIES, escalationMethods: E.ESCALATION_METHODS,
   paymentModes: E.PAYMENT_MODES, depositEntryTypes: E.DEPOSIT_ENTRY_TYPES, expenseCategories: E.EXPENSE_CATEGORIES,
   documentStatuses: E.DOCUMENT_STATUSES, documentCategories: E.DOCUMENT_CATEGORIES, alertWindows: E.ALERT_WINDOWS,
+  holdingStatuses: E.HOLDING_STATUSES, agreementExpenseTypes: E.AGREEMENT_EXPENSE_TYPES, electricityBillingTypes: E.ELECTRICITY_BILLING_TYPES,
+  taxTypes: E.TAX_TYPES, taxStatuses: E.TAX_STATUSES, noticeStatuses: E.NOTICE_STATUSES, upcomingVacancyDays: E.UPCOMING_VACANCY_DAYS,
   canManage: E.ENTERPRISE_ROLES.includes(String(req.user.role).toUpperCase()), isAdmin: String(req.user.role).toUpperCase() === "ADMIN",
 }));
 
 /* ---- dashboard, report ---- */
-router.get("/dashboard", send((req) => ent.dashboard({ user: req.user, today: today(req) })));
+router.get("/dashboard", send((req) => ent.dashboard({ user: req.user, query: req.query, today: today(req) })));
 router.get("/report", send(async (req) => {
   const out = await ent.report({ user: req.user, query: req.query, today: today(req) });
   await audit(req, "ENTERPRISE_REPORT_EXPORTED", "EnterpriseOffice", req.query.officeId || "all", { from: req.query.from || null, to: req.query.to || null });
   return out;
 }));
+
+/* ---- buildings (one building, many units) and occupancy history ---- */
+router.get("/buildings", send((req) => ent.listBuildings({ companyId: req.user.companyId })));
+router.get("/occupancy", send((req) => ent.occupancyHistory({ user: req.user, query: req.query, today: today(req) })));
 
 /* ---- offices ---- */
 router.get("/offices", send((req) => ent.listOffices({ user: req.user, today: today(req) })));
@@ -73,6 +79,16 @@ router.post("/owners", writeLimiter, send(async (req) => {
   await audit(req, "ENTERPRISE_OWNER_CREATED", "EnterpriseOwner", owner._id, { ownerCode: owner.ownerCode, name: owner.name });
   return { owner };
 }, 201));
+// One owner / tenant with everything linked to them (Enhancement Nov 2026).
+router.get("/owners/:id/detail", send((req) => ent.partyDetail({ user: req.user, kind: "owner", id: req.params.id, today: today(req) })));
+router.get("/tenants/:id/detail", send((req) => ent.partyDetail({ user: req.user, kind: "tenant", id: req.params.id, today: today(req) })));
+// Landlord KYC (PAN, Aadhaar, company documents). Files stay in the protected folder; downloads are logged.
+router.get("/owners/:id/kyc", send(async (req) => {
+  const owner = await require("../models/EnterpriseOwner").findOne({ _id: req.params.id, companyId: req.user.companyId }).lean();
+  if (!owner) throw new ent.EnterpriseError(404, "Enterprise Owner not found");
+  await audit(req, "ENTERPRISE_OWNER_KYC_VIEWED", "EnterpriseOwner", owner._id, {});
+  return ent.ownerKyc({ companyId: req.user.companyId, owner });
+}));
 router.patch("/owners/:id", writeLimiter, send(async (req) => ({ owner: await ent.updateEnterpriseOwner({ user: req.user, id: req.params.id, body: req.body || {} }) })));
 
 /* ---- agreements ---- */
@@ -84,6 +100,18 @@ router.post("/offices/:id/agreements", writeLimiter, send(async (req) => {
 router.patch("/agreements/:id", writeLimiter, send(async (req) => {
   const out = await ent.updateAgreement({ user: req.user, id: req.params.id, body: req.body || {} });
   await audit(req, "ENTERPRISE_AGREEMENT_AMENDED", "EnterpriseAgreement", out.agreement._id, { changes: out.changes, schedule: out.schedule });
+  return out;
+}));
+
+/* ---- notice period and ending an occupancy ---- */
+router.post("/agreements/:id/notice", writeLimiter, send(async (req) => {
+  const agreement = await ent.recordNotice({ user: req.user, agreementId: req.params.id, body: req.body || {}, today: today(req) });
+  await audit(req, req.body?.withdraw ? "ENTERPRISE_NOTICE_WITHDRAWN" : "ENTERPRISE_NOTICE_RECORDED", "EnterpriseAgreement", agreement._id, { notice: agreement.notice });
+  return { agreement };
+}));
+router.post("/offices/:id/end-occupancy", writeLimiter, send(async (req) => {
+  const out = await ent.endOccupancy({ user: req.user, officeId: req.params.id, body: req.body || {} });
+  await audit(req, "ENTERPRISE_OCCUPANCY_ENDED", "EnterpriseAgreement", out.agreement._id, { officeId: out.office._id, vacatingDate: out.agreement.vacatingDate, reason: out.agreement.occupancyEndReason });
   return out;
 }));
 
@@ -145,10 +173,15 @@ router.post("/transactions/:id/allocate", writeLimiter, send(async (req) => ({ t
 /* ---- deposits and fit-out ---- */
 router.post("/offices/:id/ledger", writeLimiter, send(async (req) => {
   const row = await ent.addLedgerEntry({ user: req.user, officeId: req.params.id, body: req.body || {} });
-  await audit(req, row.kind === "DEPOSIT" ? "ENTERPRISE_DEPOSIT_ENTRY" : "ENTERPRISE_FITOUT_EXPENSE", "EnterpriseLedgerEntry", row._id, { amount: row.amount, entryType: row.entryType || row.category });
+  const action = { DEPOSIT: "ENTERPRISE_DEPOSIT_ENTRY", EXPENSE: "ENTERPRISE_FITOUT_EXPENSE", AGREEMENT_EXPENSE: "ENTERPRISE_AGREEMENT_EXPENSE", ELECTRICITY: "ENTERPRISE_ELECTRICITY_BILL", TAX: "ENTERPRISE_TAX_RECORD" }[row.kind];
+  await audit(req, action, "EnterpriseLedgerEntry", row._id, { amount: row.amount, entryType: row.entryType || row.category || row.expenseType || row.taxType });
   return { entry: row };
 }, 201));
-router.patch("/ledger/:id", writeLimiter, send(async (req) => ({ entry: await ent.updateExpense({ user: req.user, id: req.params.id, body: req.body || {} }) })));
+router.patch("/ledger/:id", writeLimiter, send(async (req) => {
+  const entry = await ent.updateExpense({ user: req.user, id: req.params.id, body: req.body || {} });
+  await audit(req, "ENTERPRISE_LEDGER_UPDATED", "EnterpriseLedgerEntry", entry._id, { fields: Object.keys(req.body || {}) });
+  return { entry };
+}));
 
 /* ---- receipts / bills / proof on a payment or ledger entry ---- */
 router.post("/attachments", writeLimiter, send(async (req) => {

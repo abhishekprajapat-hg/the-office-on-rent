@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import api from "../../../services/api";
 import { CABIN_SEATS } from "./cabinData";
+import { noticeEndDate, noticeStatus } from "../../../utils/noticePeriod";
 
 export const fetchBoardState = async () => (await api.get("/coworking/board")).data;
 
@@ -107,7 +108,13 @@ export const decorate = (cabins) => {
     ...cabin,
     vacantDays: cabin.vacantSince ? Math.max(0, daysBetween(cabin.vacantSince, now)) : 0,
     contract: cabin.contract
-      ? { ...cabin.contract, endsInDays: daysBetween(now, cabin.contract.endDate) }
+      ? {
+        ...cabin.contract,
+        endsInDays: daysBetween(now, cabin.contract.endDate),
+        // On notice from its start date; the cabin is an upcoming vacancy until the client leaves.
+        noticeStatus: noticeStatus(cabin.contract.notice),
+        vacatesInDays: ["ACTIVE", "SCHEDULED"].includes(noticeStatus(cabin.contract.notice)) ? daysBetween(now, cabin.contract.notice.expectedVacatingDate) : null,
+      }
       : null,
   }));
 };
@@ -133,6 +140,10 @@ const archiveClient = (cabin) => {
       from: cabin.contract.startDate,
       to: new Date().toISOString(),
       seats: cabin.seats,
+      // Kept with the stay so the client's history shows what they paid and how they left.
+      monthlyRent: cabin.contract.monthlyRent || 0,
+      deposit: cabin.contract.deposit || 0,
+      notice: cabin.contract.notice ? { ...cabin.contract.notice, status: noticeStatus(cabin.contract.notice) === "ACTIVE" ? "COMPLETED" : cabin.contract.notice.status } : null,
     },
     ...cabin.previousClients,
   ];
@@ -296,6 +307,47 @@ export const boardReducer = (state, action) => {
           entry("release", `${action.cabinCode} released`, `${cabin.client?.name} moved out`, [action.cabinCode]),
           ...activity,
         ],
+      };
+    }
+
+    /*
+     * Notice period (Enhancement Nov 2026, 11): recorded on the client's
+     * agreement in every cabin they hold together. The expected vacating date
+     * is worked out from the start date and the agreed notice length.
+     */
+    case "GIVE_NOTICE": {
+      const cabin = cabins.find((item) => item.code === action.cabinCode);
+      if (!cabin?.contract || !cabin.client) return state;
+      const days = Number(action.durationDays) || Number(cabin.contract.noticePeriodDays) || 30;
+      const notice = {
+        activationDate: action.activationDate,
+        durationDays: days,
+        expectedVacatingDate: action.expectedVacatingDate || noticeEndDate(action.activationDate, { days }),
+        givenBy: action.givenBy || "CLIENT",
+        remarks: String(action.remarks || "").slice(0, 1000),
+        document: action.document || null,
+        recordedAt: now,
+        recordedBy: action.recordedBy || "",
+        status: "",
+      };
+      notice.status = noticeStatus(notice);
+      const codes = cabins.filter((item) => item.client?.id === cabin.client.id && (item.status === "BOOKED" || item.status === "RESERVED")).map((item) => item.code);
+      return {
+        cabins: patch(cabins, codes, (item) => ({ contract: { ...item.contract, notice } })),
+        activity: [
+          entry("notice", `${cabin.client.name} gave notice`, `From ${notice.activationDate}; expected to vacate ${notice.expectedVacatingDate}`, codes),
+          ...activity,
+        ],
+      };
+    }
+
+    case "WITHDRAW_NOTICE": {
+      const cabin = cabins.find((item) => item.code === action.cabinCode);
+      if (!cabin?.contract?.notice) return state;
+      const codes = cabins.filter((item) => item.client?.id === cabin.client?.id && item.contract?.notice).map((item) => item.code);
+      return {
+        cabins: patch(cabins, codes, (item) => ({ contract: { ...item.contract, notice: { ...item.contract.notice, status: "WITHDRAWN", withdrawnAt: now } } })),
+        activity: [entry("notice", `${cabin.client?.name} withdrew notice`, action.remarks || "Notice withdrawn", codes), ...activity],
       };
     }
 
@@ -769,6 +821,9 @@ export const directoryFrom = (cabins) => {
         from: stay.from,
         to: stay.to,
         months: monthsBetween(stay.from, stay.to),
+        monthlyRent: stay.monthlyRent || 0,
+        deposit: stay.deposit || 0,
+        notice: stay.notice || null,
       });
       record.totalMonths += monthsBetween(stay.from, stay.to);
       if (!record.lastLeft || new Date(stay.to) > new Date(record.lastLeft)) record.lastLeft = stay.to;

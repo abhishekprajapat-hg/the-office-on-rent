@@ -72,6 +72,8 @@ const ACTION_MESSAGES = {
   RECORD_PAYMENT: (cabin) => `Payment recorded for ${cabin.label}.`,
   SET_UNAVAILABLE: (cabin) => `${cabin.label} taken off the market.`,
   RETURN_TO_INVENTORY: (cabin) => `${cabin.label} is back in inventory.`,
+  GIVE_NOTICE: (cabin) => `Notice recorded for ${cabin.client?.name}. ${cabin.label} shows as an upcoming vacancy.`,
+  WITHDRAW_NOTICE: (cabin) => `Notice withdrawn for ${cabin.client?.name}.`,
 };
 
 // CRLF: what spreadsheet apps expect at the end of a CSV row.
@@ -371,6 +373,25 @@ const BookingBoard = () => {
             <span>{sync.error}</span>
           </p>
         ) : null}
+
+        {/* Notice periods (Enhancement Nov 2026, 11): who is leaving and when, for re-letting. */}
+        {(() => {
+          const leaving = board.cabins.filter((cabin) => ["ACTIVE", "SCHEDULED"].includes(cabin.contract?.noticeStatus));
+          if (!leaving.length) return null;
+          return (
+            <div role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12.5px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <b>Upcoming vacancies · {leaving.length}</b>
+              <ul className="mt-1 space-y-0.5">
+                {leaving.sort((a, b) => String(a.contract.notice.expectedVacatingDate).localeCompare(String(b.contract.notice.expectedVacatingDate))).map((cabin) => (
+                  <li key={cabin.code}>
+                    <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => setDetailCode(cabin.code)}>{cabin.label}</button>
+                    {` · ${cabin.client?.name || ""} · ${cabin.contract.noticeStatus === "ACTIVE" ? "on notice" : `notice from ${cabin.contract.notice.activationDate}`} · vacating ${cabin.contract.notice.expectedVacatingDate}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })()}
 
         <label className="relative mt-3 block sm:max-w-sm">
           <span className="sr-only">Search cabins or clients</span>

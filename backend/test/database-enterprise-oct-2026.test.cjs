@@ -240,7 +240,7 @@ test("Enterprise uploads accept only local protected-file URLs", () => {
 
 test("Enterprise offices stand alone with their own address and rented-tenant display", () => {
   const ent = require("../src/services/enterprise.service");
-  assert.throws(() => ent.sanitizeOffice({ name: "Downtown Suite" }), /office address/i);
+  assert.throws(() => ent.sanitizeOffice({ name: "Downtown Suite" }), /building address/i);
   const office = ent.sanitizeOffice({ name: "Downtown Suite", address: "12 Main Road, Pune", buildingId: "507f1f77bcf86cd799439011" });
   assert.equal(office.address, "12 Main Road, Pune");
   assert.equal(Object.hasOwn(office, "buildingId"), false);
@@ -249,14 +249,15 @@ test("Enterprise offices stand alone with their own address and rented-tenant di
   const officesPage = src("../../frontend/src/modules/enterprise/EnterpriseWorkspacePage.jsx");
   assert.match(officesPage, /o\.address/);
   assert.match(officesPage, /o\.tenantName/);
-  for (const page of ["offices", "owners", "tenants", "agreements", "payments", "documents", "reports"]) {
+  for (const page of ["offices", "owners", "tenants", "payments", "reports"]) {
     assert.match(src("../../frontend/src/App.jsx"), new RegExp(`path=\"/enterprise/${page}\"`), `${page} route is mounted`);
   }
   const sidebar = src("../../frontend/src/components/workbench/workbenchNavigation.js");
   assert.match(sidebar, /label: "Enterprise Offices"/);
   assert.doesNotMatch(sidebar, /label: "Overview", path: "\/enterprise"/);
   assert.match(src("../../frontend/src/App.jsx"), /path="\/enterprise" element=\{withPageAccess\("enterprise", <Navigate to="\/enterprise\/offices" replace \/>/);
-  for (const page of ["Offices", "Owners", "Tenants", "Agreements", "Payments & dues", "Documents", "Reports"]) {
+  // Agreements and Documents moved onto each owner's and tenant's own page (Nov 2026).
+  for (const page of ["Offices", "Owners", "Tenants", "Payments & dues", "Reports"]) {
     assert.match(sidebar, new RegExp(`label: "${page.replace(/[&]/g, "\\&")}"`), `${page} is in the Enterprise Offices menu`);
   }
   assert.match(src("services/enterprise.service.js"), /tenantIsCurrent = F\.agreementEffective\(s\.tenantAgreement, today\)/);

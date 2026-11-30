@@ -16,6 +16,8 @@ const escalationSchema = new mongoose.Schema({
   value: { type: Number, required: true, min: 0 },
   base: { type: String, enum: ["CURRENT_RENT", "BASE_RENT"], default: "CURRENT_RENT" },
   note: { type: String, trim: true, maxlength: 300, default: "" },
+  // Generated from the agreement's repeating escalation rule (4.2); rebuilt when the rule changes.
+  auto: { type: Boolean, default: false },
 });
 
 const chargeSchema = new mongoose.Schema({
@@ -50,6 +52,8 @@ const enterpriseAgreementSchema = new mongoose.Schema(
     billingEndDate: { type: Date, default: null },
     noticeDeadlineDate: { type: Date, default: null },
     renewalDecisionDate: { type: Date, default: null },
+    // Agreement tenure in months (1 year 11 months = 23); the end date is worked out from it (4.3).
+    tenureMonths: { type: Number, min: 0, default: null },
     lockInMonths: { type: Number, min: 0, default: null },
     lockInEndDate: { type: Date, default: null },
     noticePeriodMonths: { type: Number, min: 0, default: null },
@@ -62,9 +66,18 @@ const enterpriseAgreementSchema = new mongoose.Schema(
     rentFreePeriods: { type: [{ startDate: { type: Date, required: true }, endDate: { type: Date, required: true }, note: String, _id: false }], default: [] },
     recoverableChargeTypes: { type: [{ type: String, enum: ["PARKING", "UTILITIES", "REPAIRS", "OTHER"] }], default: [] },
     escalations: { type: [escalationSchema], default: [] },
+    // Repeating escalation (4.2): percent every N months from the first date, to the end.
+    escalationRule: {
+      percent: { type: Number, min: 0, max: 100, default: null },
+      everyMonths: { type: Number, min: 1, max: 240, default: null },
+      firstEffectiveDate: { type: Date, default: null },
+    },
     maintenance: {
       method: { type: String, enum: E.MAINTENANCE_METHODS, default: "INCLUDED" },
       amount: { type: Number, min: 0, default: null },
+      // PER_SQFT (4.1): Rs per sq ft per month x area; amount holds the monthly total.
+      rate: { type: Number, min: 0, default: null },
+      area: { type: Number, min: 0, default: null },
       note: { type: String, trim: true, maxlength: 300, default: "" },
       // Tenant side: may a landlord / building increase be passed on? Only if the agreement says so (2.7).
       passThroughAllowed: { type: Boolean, default: false },
@@ -72,6 +85,8 @@ const enterpriseAgreementSchema = new mongoose.Schema(
     otherCharges: { type: [chargeSchema], default: [] },
     // Tax settings are per agreement and blank by default: the company accountant
     // confirms them (2.6). GST is added on top; TDS is the expected withholding.
+    // GST applicable Yes / No (7.2); when No, no GST is billed whatever the rate says.
+    gstApplicable: { type: Boolean, default: null },
     gstPercent: { type: Number, min: 0, max: 100, default: null },
     tdsPercent: { type: Number, min: 0, max: 100, default: null },
     taxConfirmed: { type: Boolean, default: false },
@@ -86,6 +101,24 @@ const enterpriseAgreementSchema = new mongoose.Schema(
     noticeExpiryDate: { type: Date, default: null },
     vacatingDate: { type: Date, default: null },
     closeOutNotes: { type: String, trim: true, maxlength: 3000, default: "" },
+    // Notice period record (11): when it starts, how long it runs, and what it changed.
+    notice: {
+      status: { type: String, enum: ["", ...E.NOTICE_STATUSES], default: "" },
+      activationDate: { type: Date, default: null },
+      durationMonths: { type: Number, min: 0, default: null },
+      durationDays: { type: Number, min: 0, default: null },
+      expectedVacatingDate: { type: Date, default: null },
+      givenBy: { type: String, enum: ["", "TENANT", "COMPANY", "LANDLORD"], default: "" },
+      remarks: { type: String, trim: true, maxlength: 1000, default: "" },
+      documentId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseDocument", default: null },
+      recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      recordedByName: { type: String, default: "" },
+      recordedAt: { type: Date, default: null },
+      activatedAt: { type: Date, default: null },
+    },
+    // Occupancy ended (12.1): the agreement is closed, never deleted.
+    occupancyEndedAt: { type: Date, default: null },
+    occupancyEndReason: { type: String, trim: true, maxlength: 500, default: "" },
     notes: { type: String, trim: true, maxlength: 3000, default: "" },
     // Amendments: what changed, kept with the agreement.
     amendments: {

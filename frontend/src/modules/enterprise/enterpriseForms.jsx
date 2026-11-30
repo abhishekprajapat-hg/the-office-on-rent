@@ -1,16 +1,90 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Building2, FileText, KeyRound, Plus, Trash2, UserRound, Users } from "lucide-react";
+import { BellRing, Building2, FileText, KeyRound, LogOut, Plus, ShieldCheck, Trash2, UserRound, Users, Zap } from "lucide-react";
 import { toErrorMessage } from "../../utils/errorMessage";
 import {
   addAdjustment, addFollowUp, addLedgerEntry, addPromise, allocatePayment, createAgreement, createObligation, createOffice, createTenant,
   listTenants, listEnterpriseOwners, createEnterpriseOwner, updateEnterpriseOwner, recordPayment, setDispute, updateAgreement, updateTenant,
+  listEnterpriseBuildings, getOwnerKyc, recordNotice, endOccupancy, uploadEnterpriseDocument, reviewEnterpriseDocument,
 } from "../../services/enterpriseService";
+import { endAfterMonths, monthsFrom, noticeEndDate, splitMonths, tenureLabel } from "../../utils/noticePeriod";
 import { FNT, MUT, field } from "../inventory/components/contactGlassTokens";
-import { Btn, Check, ErrorLine, Input, Label, Modal, Select, TextArea } from "../database/dbUi";
-import { useEnterpriseMeta } from "./enterpriseHelpers";
-import { isoDate, money, options, titleCase } from "../database/dbHelpers";
+import { Btn, Check, ErrorLine, Input, Label, Modal, Select, Tag, TextArea } from "../database/dbUi";
+import { currentFinancialYear, officeCostPayload, statusOptions, useEnterpriseMeta } from "./enterpriseHelpers";
+import { fmtDate, isoDate, money, options, titleCase } from "../database/dbHelpers";
 import { getUsers } from "../../services/userService";
 import { FilePickButton } from "./enterpriseWidgets";
+import { AGREEMENT_DOC_TYPES, OWNER_SLOTS, attachAgreementDocs, attachOwnerDocs, attachTenantDocs, hasPicked, useEntityItems } from "./enterpriseDocUpload";
+
+/*
+ * Browse and attach documents inside a form (Enhancement Nov 2026). Named
+ * slots (PAN, Aadhaar, COI…) take one file each; "Add another document" takes
+ * any number more. Files go to the protected folder as soon as they are
+ * picked and are linked to the record when the form is saved.
+ */
+export const DocumentSlots = ({ title = "Documents", slots = [], value = {}, onChange, extraLabel = "Add another document", types = null, onError }) => {
+  const [label, setLabel] = useState("");
+  const [type, setType] = useState(types?.[0]?.value || "");
+  const setSlot = (key, file) => onChange({ ...value, slots: { ...(value.slots || {}), [key]: file } });
+  const extra = value.extra || [];
+  return <div className="flex flex-col gap-2 rounded-2xl p-3" style={field}>
+    <Label>{title}</Label>
+    {slots.map((s) => {
+      const f = value.slots?.[s.key];
+      return <div key={s.key} className="flex flex-wrap items-center gap-2 text-[13px]">
+        <span className="min-w-[180px] flex-1">{s.label}{s.required === false ? <span style={FNT}> (optional)</span> : null}{s.hint ? <span className="text-[11.5px]" style={FNT}> · {s.hint}</span> : null}</span>
+        {f ? <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px]" style={{ background: "var(--g-bs)", color: "var(--g-b)" }}>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => setSlot(s.key, null)}><Trash2 size={12} /></button></span> : null}
+        <FilePickButton label={f ? "Replace" : "Browse file"} onError={onError} onUploaded={async (file) => setSlot(s.key, { ...file, label: s.label })} />
+      </div>;
+    })}
+    {extra.map((f, i) => <div key={`${f.url}-${i}`} className="flex flex-wrap items-center gap-2 text-[13px]">
+      <span className="min-w-[180px] flex-1">{f.label}{f.category && types ? <span style={FNT}> · {types.find((t) => t.value === f.category)?.label}</span> : null}</span>
+      <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px]" style={{ background: "var(--g-bs)", color: "var(--g-b)" }}>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange({ ...value, extra: extra.filter((_, j) => j !== i) })}><Trash2 size={12} /></button></span>
+    </div>)}
+    <div className="flex flex-wrap items-end gap-2" style={{ borderTop: slots.length || extra.length ? "1px solid var(--g-div)" : undefined, paddingTop: slots.length || extra.length ? 8 : 0 }}>
+      {types ? <div className="min-w-[160px]"><Select label="Type" value={type} onChange={(e) => setType(e.target.value)} options={types} /></div> : null}
+      <div className="min-w-[200px] flex-1"><Input label={extraLabel} placeholder="Name it, e.g. MOA, Board resolution" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
+      <FilePickButton label="Browse file" onError={onError} onUploaded={async (file) => { onChange({ ...value, extra: [...extra, { ...file, label: label.trim() || (types?.find((t) => t.value === type)?.label) || file.name, category: type || undefined }] }); setLabel(""); }} />
+    </div>
+    <p className="text-[11.5px]" style={FNT}>PDF or image. Kept in the protected folder; only the Admin or users allowed to download client documents can open them. Linked when you save.</p>
+  </div>;
+};
+
+/* Years + months side by side, saved as total months (4.3): "1 year 11 months" = 23. */
+export const YearsMonths = ({ label, total, onChange, hint }) => {
+  const { years, months } = splitMonths(total || 0);
+  const set = (y, m) => onChange(monthsFrom(y, m) || "");
+  return <div>
+    <Label>{label}</Label>
+    <div className="grid grid-cols-2 gap-2">
+      <Input type="number" min="0" placeholder="Years" aria-label={`${label} years`} value={total ? years : ""} onChange={(e) => set(e.target.value, months)} />
+      <Input type="number" min="0" max="11" placeholder="Months" aria-label={`${label} months`} value={total ? months : ""} onChange={(e) => set(years, e.target.value)} />
+    </div>
+    <p className="mt-1 text-[11.5px]" style={FNT}>{total ? tenureLabel(total) : hint || "e.g. 11 months, 1 year 11 months, 9 years"}</p>
+  </div>;
+};
+
+/* Electricity connection, electricity while vacant and other running costs of an office (5.1, 5.2, 8.1). */
+export const OfficeCostFields = ({ form, setForm, wizard = false }) => {
+  const meta = useEnterpriseMeta();
+  const I = wizard ? WizardInput : Input;
+  const S = wizard ? WizardSelect : Select;
+  const e = form.electricity || {};
+  const setE = (key) => (ev) => setForm((f) => ({ ...f, electricity: { ...(f.electricity || {}), [key]: ev.target.value } }));
+  return <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+    <S label="Electricity connection available?" value={form.electricityConnection || ""} onChange={(ev) => setForm((f) => ({ ...f, electricityConnection: ev.target.value }))} placeholder="Not recorded" options={[{ value: "YES", label: "Yes - already connected" }, { value: "NO", label: "No - we paid for a connection" }]} />
+    {form.electricityConnection === "NO" ? <I label="Electricity connection expenses (₹)" type="number" min="0" value={form.electricityConnectionCost ?? ""} onChange={(ev) => setForm((f) => ({ ...f, electricityConnectionCost: ev.target.value }))} hint="Counted in the office's setup investment" /> : <span />}
+    <S label="We pay electricity while the office is vacant?" value={e.applicable ? "YES" : "NO"} onChange={(ev) => setForm((f) => ({ ...f, electricity: { ...(f.electricity || {}), applicable: ev.target.value === "YES" } }))} options={[{ value: "NO", label: "No" }, { value: "YES", label: "Yes" }]} />
+    {e.applicable ? <>
+      <S label="Billing type" value={e.billingType || ""} onChange={setE("billingType")} placeholder="Choose" options={(meta?.electricityBillingTypes || ["FIXED", "METER"]).map((v) => ({ value: v, label: v === "FIXED" ? "Fixed amount" : "Meter-based" }))} />
+      <I label="Monthly amount (₹, estimate)" type="number" min="0" value={e.monthlyAmount ?? ""} onChange={setE("monthlyAmount")} />
+      <I label="Provider / billed by" value={e.provider || ""} onChange={setE("provider")} placeholder="Building management / MP West Discom" />
+      <I label="IVRS / consumer number" value={e.consumerNumber || ""} onChange={setE("consumerNumber")} />
+    </> : null}
+    <I label="Other recurring expenses (₹ / month)" type="number" min="0" value={form.otherMonthlyExpense ?? ""} onChange={(ev) => setForm((f) => ({ ...f, otherMonthlyExpense: ev.target.value }))} />
+    <I label="What are they?" value={form.otherMonthlyExpenseNote || ""} onChange={(ev) => setForm((f) => ({ ...f, otherMonthlyExpenseNote: ev.target.value }))} placeholder="Housekeeping, internet, security…" />
+  </div>;
+};
+
 import FormWizard from "../../components/ui/FormWizard";
 import { ChoiceCards, FormField, FormGroup, FormInput, ReviewGroup } from "../../components/ui/formKit";
 
@@ -57,7 +131,7 @@ const PendingFiles = ({ files, setFiles, onError, label = "Receipt / proof" }) =
 );
 
 const OFFICE_STEPS = [
-  { key: "office", label: "Office", hint: "Space & location" },
+  { key: "office", label: "Office", hint: "Building & unit" },
   { key: "owner", label: "Owner", hint: "Landlord & lease" },
   { key: "tenant", label: "Tenant", hint: "If already rented" },
   { key: "review", label: "Review", hint: "Check & save" },
@@ -65,31 +139,50 @@ const OFFICE_STEPS = [
 
 export const OfficeDialog = ({ onClose, onSaved }) => {
   const meta = useEnterpriseMeta();
-  const [form, setForm] = useState({ name: "", address: "", floor: "", unit: "", area: "", areaBasis: "", fitOutBudget: "", operationalStatus: "", assignedTo: "", notes: "" });
+  const [form, setForm] = useState({ name: "", address: "", floor: "", unit: "", area: "", areaBasis: "", fitOutBudget: "", operationalStatus: "", assignedTo: "", notes: "", electricityConnection: "", electricityConnectionCost: "", electricity: { applicable: false }, otherMonthlyExpense: "", otherMonthlyExpenseNote: "" });
+  const [buildings, setBuildings] = useState([]);
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
   const [owners, setOwners] = useState([]);
   const [ownerMode, setOwnerMode] = useState("new");
   const [ownerId, setOwnerId] = useState("");
   const [owner, setOwner] = useState({ name: "", entityName: "", phone: "", email: "", address: "", pan: "", contacts: [] });
-  const [ownerLease, setOwnerLease] = useState({ agreementType: "Lease deed", baseRent: "", commencementDate: "", endDate: "", rentDueDay: "" });
+  const [ownerLease, setOwnerLease] = useState({ agreementType: "Lease deed", baseRent: "", commencementDate: "", endDate: "", rentDueDay: "", tenureMonths: "", lockInMonths: "" });
   const [hasTenant, setHasTenant] = useState(false);
+  const [ownerDocs, setOwnerDocs] = useState({});
+  const [ownerLeaseDocs, setOwnerLeaseDocs] = useState({});
+  const [tenantDocs, setTenantDocs] = useState({});
+  const [tenantLeaseDocs, setTenantLeaseDocs] = useState({});
   const [tenant, setTenant] = useState({ legalName: "", tradeName: "", entityType: "COMPANY", phone: "", email: "" });
-  const [tenantLease, setTenantLease] = useState({ agreementType: "Lease", baseRent: "", commencementDate: "", endDate: "", rentDueDay: "" });
+  const [tenantLease, setTenantLease] = useState({ agreementType: "Lease", baseRent: "", commencementDate: "", endDate: "", rentDueDay: "", tenureMonths: "", lockInMonths: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => { listEnterpriseOwners().then((d) => setOwners(d.owners || [])).catch(() => {}); }, []);
+  useEffect(() => { listEnterpriseOwners().then((d) => setOwners(d.owners || [])).catch(() => {}); listEnterpriseBuildings().then((d) => setBuildings(d.buildings || [])).catch(() => {}); }, []);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // Picking a building already on file fills its address, so its units stay grouped (2.2).
+  const setBuilding = (e) => {
+    const name = e.target.value;
+    const known = buildings.find((b) => b.name.toLowerCase() === name.trim().toLowerCase());
+    setForm((f) => ({ ...f, name, address: known && !f.address ? known.address : f.address }));
+  };
+  const knownBuilding = buildings.find((b) => b.name.toLowerCase() === form.name.trim().toLowerCase());
+  const leaseTerms = (l) => ({ ...l, tenureMonths: num(l.tenureMonths), lockInMonths: num(l.lockInMonths), endDate: l.endDate || endAfterMonths(l.commencementDate, l.tenureMonths) || "" });
   const save = async () => {
     setSaving(true); setError("");
     try {
-      const out = await createOffice({ ...form, assignedTo: form.assignedTo || null, area: num(form.area), fitOutBudget: num(form.fitOutBudget) });
+      const out = await createOffice({ ...form, ...officeCostPayload(form), assignedTo: form.assignedTo || null, area: num(form.area), fitOutBudget: num(form.fitOutBudget) });
       const selectedOwner = ownerMode === "existing" ? owners.find((o) => String(o._id) === ownerId) : (await createEnterpriseOwner(owner)).owner;
-      await createAgreement(out.office._id, { ...ownerLease, side: "OWNER", status: ownerLease.commencementDate ? "ACTIVE" : "DRAFT", enterpriseOwnerId: selectedOwner._id, baseRent: num(ownerLease.baseRent) ?? 0, rentDueDay: num(ownerLease.rentDueDay) });
+      const failed = [];
+      if (hasPicked(ownerDocs)) failed.push(...await attachOwnerDocs(selectedOwner._id, ownerDocs));
+      const ownerOut = await createAgreement(out.office._id, { ...leaseTerms(ownerLease), side: "OWNER", status: ownerLease.commencementDate ? "ACTIVE" : "DRAFT", enterpriseOwnerId: selectedOwner._id, baseRent: num(ownerLease.baseRent) ?? 0, rentDueDay: num(ownerLease.rentDueDay) });
+      if (hasPicked(ownerLeaseDocs)) failed.push(...await attachAgreementDocs(out.office._id, ownerOut.agreement._id, ownerLeaseDocs));
       if (hasTenant) {
         const tenantOut = await createTenant({ legalName: tenant.legalName, tradeName: tenant.tradeName, entityType: tenant.entityType, contacts: [{ role: "PRIMARY", name: tenant.contactName || tenant.legalName, phone: tenant.phone, email: tenant.email }] });
-        await createAgreement(out.office._id, { ...tenantLease, side: "TENANT", tenantId: tenantOut.tenant._id, status: tenantLease.commencementDate ? "ACTIVE" : "DRAFT", baseRent: num(tenantLease.baseRent) ?? 0, rentDueDay: num(tenantLease.rentDueDay) });
+        const tenantAgreementOut = await createAgreement(out.office._id, { ...leaseTerms(tenantLease), side: "TENANT", tenantId: tenantOut.tenant._id, status: tenantLease.commencementDate ? "ACTIVE" : "DRAFT", baseRent: num(tenantLease.baseRent) ?? 0, rentDueDay: num(tenantLease.rentDueDay) });
+        if (hasPicked(tenantDocs)) failed.push(...await attachTenantDocs(tenantOut.tenant._id, tenantDocs));
+        if (hasPicked(tenantLeaseDocs)) failed.push(...await attachAgreementDocs(out.office._id, tenantAgreementOut.agreement._id, tenantLeaseDocs));
       }
+      if (failed.length) window.alert(`The office was saved, but these files could not be attached: ${failed.join(", ")}. Add them on the office's Documents tab.`);
       onSaved(out.office); onClose();
     } catch (e) { setError(toErrorMessage(e, "Could not finish office setup. Any records already saved are available in Enterprise Offices for you to continue.")); }
     finally { setSaving(false); }
@@ -101,7 +194,7 @@ export const OfficeDialog = ({ onClose, onSaved }) => {
   const goToStep = (index) => { setError(""); setDir(index < step ? -1 : 1); setStep(index); };
   const next = () => {
     setError("");
-    if (step === 0 && (!form.name.trim() || !form.address.trim())) return setError("Enter an office name and address to continue.");
+    if (step === 0 && (!form.name.trim() || !form.address.trim())) return setError("Enter the building name and building address to continue.");
     if (step === 1 && (ownerMode === "existing" ? !ownerId : !owner.name.trim())) return setError("Choose an Enterprise Owner or enter the owner's name.");
     if (step === 2 && hasTenant && !tenant.legalName.trim()) return setError("Enter the tenant's legal name to continue.");
     if (step < OFFICE_STEPS.length - 1) goToStep(step + 1); else save();
@@ -113,41 +206,62 @@ export const OfficeDialog = ({ onClose, onSaved }) => {
       primaryLabel={step === 3 ? "Save office" : `Next: ${OFFICE_STEPS[step + 1].label}`}
       primaryIcon={step === 3 ? "save" : "next"} busy={saving} error={error}>
       {step === 0 ? <>
-        <WizardInput label="Office name" required value={form.name} onChange={set("name")} placeholder="e.g. Galaxy Park, Suite 503" />
+        <WizardInput label="Building name" required value={form.name} onChange={setBuilding} placeholder="e.g. Aditya Gateway" list="enterprise-buildings" autoComplete="off"
+          hint={knownBuilding ? `Existing building · ${knownBuilding.units.length} unit${knownBuilding.units.length === 1 ? "" : "s"}: ${knownBuilding.units.map((u) => u.unit || u.officeCode).join(", ")}` : "Several office units can share one building"} />
+        <datalist id="enterprise-buildings">{buildings.map((b) => <option key={b.key} value={b.name}>{b.address}</option>)}</datalist>
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <WizardInput label="Office address" required wide value={form.address} onChange={set("address")} placeholder="Street, area, city, state, PIN code" />
-          <WizardInput label="Floor" value={form.floor} onChange={set("floor")} placeholder="e.g. 5" />
-          <WizardInput label="Unit / suite" value={form.unit} onChange={set("unit")} placeholder="e.g. 503" />
+          <WizardInput label="Building address" required wide value={form.address} onChange={set("address")} placeholder="e.g. MR-10, Indore" />
+          <WizardInput label="Unit / suite" value={form.unit} onChange={set("unit")} placeholder="e.g. 607A" />
+          <WizardInput label="Floor" value={form.floor} onChange={set("floor")} placeholder="e.g. 6" />
           <WizardInput label="Area" type="number" min="0" value={form.area} onChange={set("area")} placeholder="e.g. 2,000" />
           <WizardInput label="Area basis" value={form.areaBasis} onChange={set("areaBasis")} placeholder="Carpet / built-up" />
           <WizardInput label="Fit-out budget (₹)" type="number" min="0" value={form.fitOutBudget} onChange={set("fitOutBudget")} />
-          <WizardSelect label="Status" value={form.operationalStatus} onChange={set("operationalStatus")} placeholder="Negotiation" options={options(meta?.operationalStatuses || [])} />
+          <WizardSelect label="Status" value={form.operationalStatus} onChange={set("operationalStatus")} placeholder="Negotiation" options={statusOptions(meta?.operationalStatuses || [])} />
           <StaffSelect wizard value={form.assignedTo} onChange={(v) => setForm((f) => ({ ...f, assignedTo: v }))} />
           <WizardTextArea label="Notes" wide value={form.notes} onChange={set("notes")} />
         </div>
+        <FormGroup icon={Zap} title="Electricity and running costs"><OfficeCostFields wizard form={form} setForm={setForm} /></FormGroup>
       </> : null}
       {step === 1 ? <>
         <FormField label="Enterprise Owner" required><ChoiceCards value={ownerMode} onChange={(value) => { setOwnerMode(value); setError(""); }} options={[{ value: "new", label: "Add new owner", sub: "Create an Enterprise Owner", icon: UserRound }, { value: "existing", label: "Existing owner", sub: "Choose from Enterprise Owners", icon: Users }]} /></FormField>
         {ownerMode === "existing" ? <WizardSelect label="Choose Enterprise Owner" required value={ownerId} onChange={(e) => setOwnerId(e.target.value)} placeholder="Select an owner" options={owners.map((o) => ({ value: o._id, label: `${o.name}${o.ownerCode ? ` · ${o.ownerCode}` : ""}` }))} />
-          : <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Owner name" required value={owner.name} onChange={ownerSet("name")} /><WizardInput label="Company / entity" value={owner.entityName} onChange={ownerSet("entityName")} /><WizardInput label="Phone" type="tel" value={owner.phone} onChange={ownerSet("phone")} /><WizardInput label="Email" type="email" value={owner.email} onChange={ownerSet("email")} /><WizardInput label="Owner address" wide value={owner.address} onChange={ownerSet("address")} /><WizardInput label="PAN" value={owner.pan} onChange={ownerSet("pan")} /></div>}
+          : <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Owner name" required value={owner.name} onChange={ownerSet("name")} /><WizardInput label="Company / entity" value={owner.entityName} onChange={ownerSet("entityName")} /><WizardSelect label="Owner entity type" value={owner.entityType || "INDIVIDUAL"} onChange={ownerSet("entityType")} options={options(meta?.entityTypes || ["INDIVIDUAL", "COMPANY"])} /><WizardInput label="Phone" type="tel" value={owner.phone} onChange={ownerSet("phone")} /><WizardInput label="Email" type="email" value={owner.email} onChange={ownerSet("email")} /><WizardInput label="Owner address" wide value={owner.address} onChange={ownerSet("address")} /><WizardInput label="PAN" value={owner.pan} onChange={ownerSet("pan")} /></div>}
         {ownerMode === "new" ? <FormGroup icon={Users} title="Owner contacts (optional)"><OwnerContactsEditor contacts={owner.contacts} onChange={(contacts) => setOwner((x) => ({ ...x, contacts }))} /></FormGroup>
           : ownerId ? <FormGroup icon={Users} title="Owner contacts"><OwnerContactChips owner={owners.find((o) => String(o._id) === ownerId)} /></FormGroup> : null}
-        <FormGroup icon={FileText} title="Owner lease details"><div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Agreement type" value={ownerLease.agreementType} onChange={ownerLeaseSet("agreementType")} /><WizardInput label="Monthly rent paid to owner (₹)" type="number" min="0" value={ownerLease.baseRent} onChange={ownerLeaseSet("baseRent")} /><WizardInput label="Lease commencement" type="date" value={ownerLease.commencementDate} onChange={ownerLeaseSet("commencementDate")} /><WizardInput label="Lease end" type="date" value={ownerLease.endDate} onChange={ownerLeaseSet("endDate")} /><WizardInput label="Rent due day (1–31)" type="number" min="1" max="31" value={ownerLease.rentDueDay} onChange={ownerLeaseSet("rentDueDay")} /></div></FormGroup>
+        <FormGroup icon={FileText} title="Owner lease details"><div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Agreement type" value={ownerLease.agreementType} onChange={ownerLeaseSet("agreementType")} /><WizardInput label="Monthly rent paid to owner (₹)" type="number" min="0" value={ownerLease.baseRent} onChange={ownerLeaseSet("baseRent")} /><WizardInput label="Lease commencement" type="date" value={ownerLease.commencementDate} onChange={ownerLeaseSet("commencementDate")} /><WizardInput label="Lease end" type="date" value={ownerLease.endDate || endAfterMonths(ownerLease.commencementDate, ownerLease.tenureMonths)} onChange={ownerLeaseSet("endDate")} hint={ownerLease.tenureMonths && !ownerLease.endDate ? "Worked out from the tenure; change it if the deed says otherwise" : undefined} /><WizardInput label="Rent due day (1–31)" type="number" min="1" max="31" value={ownerLease.rentDueDay} onChange={ownerLeaseSet("rentDueDay")} /><YearsMonths label="Agreement tenure" total={ownerLease.tenureMonths} onChange={(v) => setOwnerLease((x) => ({ ...x, tenureMonths: v, endDate: "" }))} /><YearsMonths label="Lock-in period" total={ownerLease.lockInMonths} onChange={(v) => setOwnerLease((x) => ({ ...x, lockInMonths: v }))} hint="Landlord lock-in" /></div></FormGroup>
+        <FormGroup icon={FileText} title="Landlord documents">
+          {ownerMode === "new" ? <OwnerWizardKyc entityType={owner.entityType || "INDIVIDUAL"} value={ownerDocs} onChange={setOwnerDocs} onError={setError} /> : <OwnerWizardKyc entityType={owners.find((o) => String(o._id) === ownerId)?.entityType || "INDIVIDUAL"} value={ownerDocs} onChange={setOwnerDocs} onError={setError} />}
+          <DocumentSlots title="Landlord lease agreement" slots={[{ key: "leaseDeed", label: "Executed lease agreement" }]} types={AGREEMENT_DOC_TYPES} value={ownerLeaseDocs} onChange={setOwnerLeaseDocs} extraLabel="Renewal / supplementary agreement" onError={setError} />
+        </FormGroup>
       </> : null}
       {step === 2 ? <>
         <FormField label="Is this office rented to a tenant?"><ChoiceCards value={hasTenant ? "yes" : "no"} onChange={(value) => setHasTenant(value === "yes")} options={[{ value: "no", label: "No tenant yet", sub: "List this office as vacant", icon: KeyRound }, { value: "yes", label: "Tenant available", sub: "Add tenant and rent details", icon: Users }]} /></FormField>
         {hasTenant ? <>
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Tenant legal name" required value={tenant.legalName} onChange={tenantSet("legalName")} /><WizardInput label="Trade / brand name" value={tenant.tradeName} onChange={tenantSet("tradeName")} /><WizardSelect label="Entity type" value={tenant.entityType} onChange={tenantSet("entityType")} options={options(meta?.entityTypes || ["COMPANY"])} /><WizardInput label="Primary contact name" value={tenant.contactName || ""} onChange={tenantSet("contactName")} /><WizardInput label="Phone" type="tel" value={tenant.phone} onChange={tenantSet("phone")} /><WizardInput label="Email" type="email" value={tenant.email} onChange={tenantSet("email")} /></div>
-          <FormGroup icon={FileText} title="Tenant agreement"><div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Agreement type" value={tenantLease.agreementType} onChange={tenantLeaseSet("agreementType")} /><WizardInput label="Monthly rent collected (₹)" type="number" min="0" value={tenantLease.baseRent} onChange={tenantLeaseSet("baseRent")} /><WizardInput label="Lease commencement" type="date" value={tenantLease.commencementDate} onChange={tenantLeaseSet("commencementDate")} /><WizardInput label="Lease end" type="date" value={tenantLease.endDate} onChange={tenantLeaseSet("endDate")} /><WizardInput label="Rent due day (1–31)" type="number" min="1" max="31" value={tenantLease.rentDueDay} onChange={tenantLeaseSet("rentDueDay")} /></div></FormGroup>
+          <FormGroup icon={FileText} title="Tenant agreement"><div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"><WizardInput label="Agreement type" value={tenantLease.agreementType} onChange={tenantLeaseSet("agreementType")} /><WizardInput label="Monthly rent collected (₹)" type="number" min="0" value={tenantLease.baseRent} onChange={tenantLeaseSet("baseRent")} /><WizardInput label="Lease commencement" type="date" value={tenantLease.commencementDate} onChange={tenantLeaseSet("commencementDate")} /><WizardInput label="Lease end" type="date" value={tenantLease.endDate || endAfterMonths(tenantLease.commencementDate, tenantLease.tenureMonths)} onChange={tenantLeaseSet("endDate")} /><WizardInput label="Rent due day (1–31)" type="number" min="1" max="31" value={tenantLease.rentDueDay} onChange={tenantLeaseSet("rentDueDay")} /><YearsMonths label="Agreement tenure" total={tenantLease.tenureMonths} onChange={(v) => setTenantLease((x) => ({ ...x, tenureMonths: v, endDate: "" }))} /><YearsMonths label="Lock-in period" total={tenantLease.lockInMonths} onChange={(v) => setTenantLease((x) => ({ ...x, lockInMonths: v }))} hint="Tenant lock-in" /></div></FormGroup>
+          <FormGroup icon={FileText} title="Tenant documents">
+            <TenantWizardDocs entityType={tenant.entityType} value={tenantDocs} onChange={setTenantDocs} onError={setError} />
+            <DocumentSlots title="Tenant rental agreement" slots={[{ key: "rentalAgreement", label: "Executed rental agreement" }]} types={AGREEMENT_DOC_TYPES} value={tenantLeaseDocs} onChange={setTenantLeaseDocs} extraLabel="Renewal / addendum" onError={setError} />
+          </FormGroup>
         </> : <p className="text-[13px]" style={FNT}>You can add a tenant agreement when this office is rented.</p>}
       </> : null}
       {step === 3 ? <>
-        <ReviewGroup title="Office details" onEdit={() => goToStep(0)} rows={[["Office", form.name], ["Address", form.address], ["Floor / unit", [form.floor, form.unit].filter(Boolean).join(" / ")], ["Area", form.area ? `${form.area} ${form.areaBasis}` : ""]]} />
-        <ReviewGroup title="Owner and master lease" onEdit={() => goToStep(1)} rows={[["Enterprise Owner", ownerMode === "existing" ? owners.find((o) => String(o._id) === ownerId)?.name : owner.name], ["Monthly owner rent", ownerLease.baseRent ? money(ownerLease.baseRent) : ""], ["Lease term", [ownerLease.commencementDate, ownerLease.endDate].filter(Boolean).join(" – ")]]} />
+        <ReviewGroup title="Office details" onEdit={() => goToStep(0)} rows={[["Building", form.name], ["Building address", form.address], ["Unit / floor", [form.unit, form.floor && `floor ${form.floor}`].filter(Boolean).join(" · ")], ["Area", form.area ? `${form.area} ${form.areaBasis}` : ""], ["Electricity connection", form.electricityConnection === "NO" ? `No · ${money(form.electricityConnectionCost)}` : form.electricityConnection === "YES" ? "Yes" : ""]]} />
+        <ReviewGroup title="Owner and master lease" onEdit={() => goToStep(1)} rows={[["Enterprise Owner", ownerMode === "existing" ? owners.find((o) => String(o._id) === ownerId)?.name : owner.name], ["Monthly owner rent", ownerLease.baseRent ? money(ownerLease.baseRent) : ""], ["Lease term", [ownerLease.commencementDate, ownerLease.endDate || endAfterMonths(ownerLease.commencementDate, ownerLease.tenureMonths)].filter(Boolean).join(" – ")], ["Tenure / lock-in", [tenureLabel(ownerLease.tenureMonths), ownerLease.lockInMonths ? `lock-in ${tenureLabel(ownerLease.lockInMonths)}` : ""].filter(Boolean).join(" · ")]]} />
         <ReviewGroup title="Tenant and agreement" onEdit={() => goToStep(2)} rows={hasTenant ? [["Tenant", tenant.legalName], ["Monthly tenant rent", tenantLease.baseRent ? money(tenantLease.baseRent) : ""], ["Agreement term", [tenantLease.commencementDate, tenantLease.endDate].filter(Boolean).join(" – ")]] : [["Tenant", "No tenant yet · vacant"]]} />
       </> : null}
     </FormWizard>
   );
+};
+
+/* The wizard's KYC and company-document pickers, following the checklist for the entity type. */
+const OwnerWizardKyc = ({ entityType, value, onChange, onError }) => {
+  const items = useEntityItems(entityType);
+  return <DocumentSlots title="Landlord KYC" slots={[...OWNER_SLOTS, ...items]} value={value} onChange={onChange} extraLabel="Other company document" onError={onError} />;
+};
+const TenantWizardDocs = ({ entityType, value, onChange, onError }) => {
+  const items = useEntityItems(entityType);
+  return <DocumentSlots title="Tenant company documents" slots={items} value={value} onChange={onChange} onError={onError} />;
 };
 
 /* Landlord-side contacts kept on the Enterprise Owner itself (2.2) - never CRM contacts. */
@@ -184,30 +298,37 @@ export const OwnerContactChips = ({ owner }) => {
 };
 
 export const EnterpriseOwnerDialog = ({ owner, onClose, onSaved }) => {
-  const [form, setForm] = useState({ name: "", entityName: "", phone: "", email: "", address: "", pan: "", gstin: "", notes: "", contacts: [], ...(owner || {}) });
+  const meta = useEnterpriseMeta();
+  const [form, setForm] = useState({ name: "", entityName: "", entityType: "INDIVIDUAL", phone: "", email: "", address: "", pan: "", gstin: "", notes: "", contacts: [], ...(owner || {}) });
   const [error, setError] = useState("");
+  const [docs, setDocs] = useState({});
+  const companyItems = useEntityItems(form.entityType || "INDIVIDUAL");
   const set = (key) => (e) => setForm((x) => ({ ...x, [key]: e.target.value }));
   const save = async () => {
     try {
       const body = { ...form };
       ["_id", "companyId", "ownerCode", "createdBy", "createdAt", "updatedAt", "__v"].forEach((key) => delete body[key]);
       const out = owner?._id ? await updateEnterpriseOwner(owner._id, body) : await createEnterpriseOwner(body);
+      const failed = hasPicked(docs) ? await attachOwnerDocs(out.owner._id, docs) : [];
+      if (failed.length) { setError(`Owner saved, but these files could not be attached: ${failed.join(", ")}. Add them from the owner's KYC.`); return; }
       onSaved(out.owner); onClose();
     } catch (e) { setError(toErrorMessage(e, "Could not save the Enterprise Owner")); }
   };
   return <Modal width={860} title={owner?._id ? "Edit Enterprise Owner" : "Add Enterprise Owner"} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" onClick={save}>Save owner</Btn></>}>
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Input label="Owner name" value={form.name} onChange={set("name")} /><Input label="Company / entity" value={form.entityName} onChange={set("entityName")} /><Input label="Phone" value={form.phone} onChange={set("phone")} /><Input label="Email" value={form.email} onChange={set("email")} /><Input label="Address" className="sm:col-span-2" value={form.address} onChange={set("address")} /><Input label="PAN" value={form.pan} onChange={set("pan")} /><Input label="GSTIN" value={form.gstin} onChange={set("gstin")} /><TextArea label="Notes" className="sm:col-span-2" value={form.notes} onChange={set("notes")} />
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Input label="Owner name" value={form.name} onChange={set("name")} /><Input label="Company / entity" value={form.entityName} onChange={set("entityName")} /><Select label="Owner entity type" hint="(decides the company KYC documents)" value={form.entityType || "INDIVIDUAL"} onChange={set("entityType")} options={options(meta?.entityTypes || ["INDIVIDUAL", "COMPANY"])} /><Input label="Phone" value={form.phone} onChange={set("phone")} /><Input label="Email" value={form.email} onChange={set("email")} /><Input label="Address" className="sm:col-span-2" value={form.address} onChange={set("address")} /><Input label="PAN" value={form.pan} onChange={set("pan")} /><Input label="GSTIN" value={form.gstin} onChange={set("gstin")} /><TextArea label="Notes" className="sm:col-span-2" value={form.notes} onChange={set("notes")} />
       <div className="sm:col-span-2"><Label>Other contacts</Label><OwnerContactsEditor contacts={form.contacts || []} onChange={(contacts) => setForm((x) => ({ ...x, contacts }))} /></div>
+      <div className="sm:col-span-2"><DocumentSlots title="KYC documents" slots={[...OWNER_SLOTS, ...companyItems]} value={docs} onChange={setDocs} extraLabel="Other company document" onError={setError} /></div>
       <ErrorLine message={error} /></div>
   </Modal>;
 };
 
 const EMPTY_AGREEMENT = {
   agreementType: "", status: "ACTIVE", signingDate: "", possessionDate: "", commencementDate: "", rentCommencementDate: "", endDate: "", billingEndDate: "", noticeDeadlineDate: "", renewalDecisionDate: "",
-  lockInMonths: "", lockInEndDate: "", noticePeriodMonths: "", baseRent: "", rentDueDay: "", gstPercent: "", tdsPercent: "", depositRequired: "",
+  lockInMonths: "", lockInEndDate: "", noticePeriodMonths: "", baseRent: "", rentDueDay: "", gstPercent: "", tdsPercent: "", depositRequired: "", tenureMonths: "", gstApplicable: "",
+  escalationRule: { percent: "", everyMonths: "", firstEffectiveDate: "" },
   depositExpectedSettlementDate: "", depositConditions: "", renewalTerms: "", terminationTerms: "", notes: "", escalations: [], otherCharges: [], rentFreePeriods: [],
   proration: "DAILY", escalationTiming: "EFFECTIVE_DATE", recoverableChargeTypes: [], taxConfirmed: false, taxApprovalRef: "",
-  maintenance: { method: "INCLUDED", amount: "", note: "", passThroughAllowed: false },
+  maintenance: { method: "INCLUDED", amount: "", rate: "", area: "", note: "", passThroughAllowed: false },
   noticeReceivedDate: "", noticeExpiryDate: "", vacatingDate: "", closeOutNotes: "",
 };
 const DATE_KEYS = ["signingDate", "possessionDate", "commencementDate", "rentCommencementDate", "endDate", "billingEndDate", "noticeDeadlineDate", "renewalDecisionDate", "lockInEndDate", "depositExpectedSettlementDate", "noticeReceivedDate", "noticeExpiryDate", "vacatingDate"];
@@ -216,8 +337,10 @@ const fromAgreement = (a) => {
   if (!a) return EMPTY_AGREEMENT;
   const out = { ...EMPTY_AGREEMENT, ...a };
   DATE_KEYS.forEach((k) => { out[k] = isoDate(a[k]); });
-  ["lockInMonths", "noticePeriodMonths", "baseRent", "rentDueDay", "gstPercent", "tdsPercent", "depositRequired"].forEach((k) => { out[k] = a[k] ?? ""; });
-  out.maintenance = { ...EMPTY_AGREEMENT.maintenance, ...(a.maintenance || {}), amount: a.maintenance?.amount ?? "" };
+  ["lockInMonths", "noticePeriodMonths", "baseRent", "rentDueDay", "gstPercent", "tdsPercent", "depositRequired", "tenureMonths"].forEach((k) => { out[k] = a[k] ?? ""; });
+  out.gstApplicable = a.gstApplicable === true ? "YES" : a.gstApplicable === false ? "NO" : "";
+  out.escalationRule = { percent: a.escalationRule?.percent ?? "", everyMonths: a.escalationRule?.everyMonths ?? "", firstEffectiveDate: isoDate(a.escalationRule?.firstEffectiveDate) };
+  out.maintenance = { ...EMPTY_AGREEMENT.maintenance, ...(a.maintenance || {}), amount: a.maintenance?.amount ?? "", rate: a.maintenance?.rate ?? "", area: a.maintenance?.area ?? "" };
   out.escalations = (a.escalations || []).map((e) => ({ ...e, effectiveDate: isoDate(e.effectiveDate) }));
   out.otherCharges = (a.otherCharges || []).map((c) => ({ ...c, dueDate: isoDate(c.dueDate) }));
   out.rentFreePeriods = (a.rentFreePeriods || []).map((r) => ({ ...r, startDate: isoDate(r.startDate), endDate: isoDate(r.endDate) }));
@@ -229,7 +352,7 @@ const fromAgreement = (a) => {
  * as written in the executed document; tax rates are blank unless the
  * agreement says so - the accountant confirms them.
  */
-export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, onSaved }) => {
+export const AgreementDialog = ({ side, officeId, agreement, tenantId, officeArea = null, onClose, onSaved }) => {
   const meta = useEnterpriseMeta();
   const [form, setForm] = useState(() => fromAgreement(agreement));
   const [landlord, setLandlord] = useState(agreement?.enterpriseOwner || agreement?.landlord || null);
@@ -240,6 +363,7 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
   const [amendmentNote, setAmendmentNote] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [docs, setDocs] = useState({});
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
   const setM = (k) => (e) => setForm((f) => ({ ...f, maintenance: { ...f.maintenance, [k]: e?.target ? e.target.value : e } }));
   const editing = Boolean(agreement?._id);
@@ -249,10 +373,14 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
     const body = {
       ...form,
       lockInMonths: num(form.lockInMonths), noticePeriodMonths: num(form.noticePeriodMonths), baseRent: num(form.baseRent) ?? 0, rentDueDay: num(form.rentDueDay),
-      gstPercent: num(form.gstPercent), tdsPercent: num(form.tdsPercent), depositRequired: num(form.depositRequired),
+      gstPercent: form.gstApplicable === "NO" ? null : num(form.gstPercent), tdsPercent: num(form.tdsPercent), depositRequired: num(form.depositRequired),
+      tenureMonths: num(form.tenureMonths),
+      gstApplicable: form.gstApplicable === "YES" ? true : form.gstApplicable === "NO" ? false : null,
+      escalationRule: { percent: num(form.escalationRule.percent), everyMonths: num(form.escalationRule.everyMonths), firstEffectiveDate: form.escalationRule.firstEffectiveDate || null },
       rentFreePeriods: (form.rentFreePeriods || []).map((r) => ({ ...r })),
-      maintenance: { ...form.maintenance, amount: num(form.maintenance.amount) },
-      escalations: form.escalations.map((e) => ({ ...e, value: num(e.value) })),
+      maintenance: { ...form.maintenance, amount: num(form.maintenance.amount), rate: num(form.maintenance.rate), area: num(form.maintenance.area) },
+      // Rows made by the repeating rule are rebuilt on the server from the rule.
+      escalations: form.escalations.filter((e) => !e.auto).map((e) => ({ ...e, value: num(e.value) })),
       otherCharges: form.otherCharges.map((c) => ({ ...c, amount: num(c.amount) })),
       amendmentNote,
     };
@@ -265,15 +393,27 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
     if (side === "TENANT") body.tenantId = tenantId || agreement?.tenantId;
     try {
       const out = editing ? await updateAgreement(agreement._id, body) : await createAgreement(officeId, { ...body, side });
+      const failed = hasPicked(docs) ? await attachAgreementDocs(officeId || out.agreement.officeId, out.agreement._id, docs) : [];
+      if (failed.length) { setError(`Agreement saved, but these files could not be attached: ${failed.join(", ")}. Add them on the Documents tab.`); return; }
       onSaved(out); onClose();
     } catch (e) { setError(toErrorMessage(e, "Could not save the agreement")); }
     finally { setSaving(false); }
   };
 
+  // Tenure and lock-in fill their end dates from commencement (4.3); a typed date still wins.
+  const start = form.commencementDate || form.rentCommencementDate;
+  const setTenure = (v) => setForm((f) => ({ ...f, tenureMonths: v, endDate: endAfterMonths(f.commencementDate || f.rentCommencementDate, v) || f.endDate }));
+  const setLockIn = (v) => setForm((f) => ({ ...f, lockInMonths: v, lockInEndDate: endAfterMonths(f.commencementDate || f.rentCommencementDate, v) || f.lockInEndDate }));
+  const setStart = (k) => (e) => {
+    const value = e.target.value;
+    setForm((f) => ({ ...f, [k]: value, endDate: f.tenureMonths ? endAfterMonths(k === "commencementDate" ? value : f.commencementDate || value, f.tenureMonths) : f.endDate, lockInEndDate: f.lockInMonths ? endAfterMonths(k === "commencementDate" ? value : f.commencementDate || value, f.lockInMonths) : f.lockInEndDate }));
+  };
+  const setRule = (k) => (e) => setForm((f) => ({ ...f, escalationRule: { ...f.escalationRule, [k]: e.target.value } }));
+  const perSqftTotal = (Number(form.maintenance.rate) || 0) * (Number(form.maintenance.area) || Number(officeArea) || 0);
   const dates = [
     ["signingDate", "Signing / execution"], ["possessionDate", "Possession / handover"], ["commencementDate", "Commencement / licence start"],
-    ["rentCommencementDate", "Rent commencement"], ["endDate", "Agreement end / expiry"], ["billingEndDate", "Last billable date", "(if different from expiry)"],
-    ["lockInEndDate", "Lock-in ends", "(or give months)"], ["noticeDeadlineDate", "Notice decision deadline"], ["renewalDecisionDate", "Renewal decision date"],
+    ["rentCommencementDate", "Rent commencement"], ["endDate", "Agreement end / expiry", form.tenureMonths && start ? "(from tenure; editable)" : undefined], ["billingEndDate", "Last billable date", "(if different from expiry)"],
+    ["lockInEndDate", "Lock-in expiry", form.lockInMonths && start ? "(from lock-in; editable)" : undefined], ["noticeDeadlineDate", "Notice decision deadline"], ["renewalDecisionDate", "Renewal decision date"],
   ];
   return (
     <Modal width={860} title={`${editing ? "Edit" : "Add"} ${side === "OWNER" ? "owner master lease" : "tenant agreement"}`} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</Btn></>}>
@@ -298,13 +438,15 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
           <Input label="Agreement type" value={form.agreementType} onChange={set("agreementType")} placeholder="Lease deed / leave and licence" />
           <Select label="Status" value={form.status} onChange={set("status")} options={options(meta?.agreementStatuses || ["DRAFT", "ACTIVE"])} />
           <Input label="Rent per month (₹)" type="number" value={form.baseRent} onChange={set("baseRent")} />
-          {dates.map(([k, l, h]) => <Input key={k} label={l} hint={h} type="date" value={form[k]} onChange={set(k)} />)}
-          <Input label="Lock-in (months)" type="number" value={form.lockInMonths} onChange={set("lockInMonths")} />
+          {dates.map(([k, l, h]) => <Input key={k} label={l} hint={h} type="date" value={form[k]} onChange={["commencementDate", "rentCommencementDate"].includes(k) ? setStart(k) : set(k)} />)}
+          <YearsMonths label="Agreement tenure" total={form.tenureMonths} onChange={setTenure} />
+          <YearsMonths label="Lock-in period" total={form.lockInMonths} onChange={setLockIn} />
           <Input label="Notice period (months)" type="number" value={form.noticePeriodMonths} onChange={set("noticePeriodMonths")} />
           <Input label="Rent due day" hint="(1-31; short months use month end)" type="number" min="1" max="31" value={form.rentDueDay} onChange={set("rentDueDay")} />
           <Select label="Partial month billing" value={form.proration} onChange={set("proration")} options={[{ value: "DAILY", label: "Prorate by day" }, { value: "FULL_PERIOD", label: "Charge full period" }]} />
           <Select label="Escalation timing" value={form.escalationTiming} onChange={set("escalationTiming")} options={[{ value: "EFFECTIVE_DATE", label: "Apply on effective date" }, { value: "PERIOD_START", label: "Apply from next period" }]} />
-          <Input label="GST %" hint="(blank = none)" type="number" value={form.gstPercent} onChange={set("gstPercent")} />
+          <Select label="GST applicable?" value={form.gstApplicable} onChange={set("gstApplicable")} placeholder="Not decided" options={[{ value: "YES", label: "Yes" }, { value: "NO", label: "No" }]} />
+          {form.gstApplicable !== "NO" ? <Input label="GST %" hint="(as the accountant confirms)" type="number" value={form.gstPercent} onChange={set("gstPercent")} /> : null}
           <Input label="TDS % expected" hint="(blank = none)" type="number" value={form.tdsPercent} onChange={set("tdsPercent")} />
           <Input label="Security deposit (₹)" type="number" value={form.depositRequired} onChange={set("depositRequired")} />
           <Input label="Deposit settlement due" type="date" value={form.depositExpectedSettlementDate} onChange={set("depositExpectedSettlementDate")} />
@@ -327,10 +469,17 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
         </div>
 
         <div className="rounded-2xl p-3" style={field}>
+          <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Input label="Repeating escalation %" type="number" min="0" value={form.escalationRule.percent} onChange={setRule("percent")} placeholder="e.g. 5" />
+            <Select label="Every" value={String(form.escalationRule.everyMonths || "")} onChange={setRule("everyMonths")} placeholder="Choose" options={[{ value: "12", label: "1 year" }, { value: "24", label: "2 years" }, { value: "36", label: "3 years" }, ...(form.escalationRule.everyMonths && ![12, 24, 36].includes(Number(form.escalationRule.everyMonths)) ? [{ value: String(form.escalationRule.everyMonths), label: tenureLabel(form.escalationRule.everyMonths) }] : []), { value: "custom", label: "Custom (months)…" }]} />
+            <Input label="First effective date" type="date" value={form.escalationRule.firstEffectiveDate} onChange={setRule("firstEffectiveDate")} />
+            {form.escalationRule.everyMonths === "custom" ? <Input label="Every how many months?" type="number" min="1" onChange={(e) => setForm((f) => ({ ...f, escalationRule: { ...f.escalationRule, everyMonths: e.target.value } }))} /> : null}
+            <p className="text-[11.5px] sm:col-span-3" style={FNT}>The rent is raised by this % on the rent in force at each date until the agreement ends; the revised rent is worked out and the history kept. Add one-off changes below.</p>
+          </div>
           <div className="mb-2 flex items-center gap-2"><Label>Escalations (as in this contract)</Label>
             <Btn className="ml-auto" onClick={() => setForm((f) => ({ ...f, escalations: [...f.escalations, { effectiveDate: "", method: "PERCENT", value: "", note: "" }] }))}><Plus size={14} /> Add</Btn>
           </div>
-          {form.escalations.length ? form.escalations.map((e, i) => (
+          {form.escalations.length ? form.escalations.map((e, i) => (e.auto ? <div key={i} className="mb-1 text-[12.5px]" style={MUT}>{fmtDate(e.effectiveDate)} · +{e.value}% · from the repeating rule</div> :
             <div key={i} className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_2fr_auto]">
               <Input type="date" value={e.effectiveDate} onChange={(ev) => setForm((f) => ({ ...f, escalations: f.escalations.map((x, j) => (j === i ? { ...x, effectiveDate: ev.target.value } : x)) }))} />
               <Select value={e.method} onChange={(ev) => setForm((f) => ({ ...f, escalations: f.escalations.map((x, j) => (j === i ? { ...x, method: ev.target.value } : x)) }))} options={[{ value: "PERCENT", label: "% increase" }, { value: "AMOUNT", label: "₹ increase" }, { value: "NEW_RENT", label: "New rent" }]} />
@@ -346,8 +495,13 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
           <Label>Maintenance</Label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Select value={form.maintenance.method} onChange={setM("method")} options={[
-              { value: "INCLUDED", label: "Included in rent" }, { value: "FIXED", label: "Fixed separate charge" }, { value: "ACTUAL", label: "Actual cost / reimbursement" }, { value: "OTHER", label: "Other (see note)" }]} />
+              { value: "INCLUDED", label: "Included in rent" }, { value: "FIXED", label: "Fixed amount per month" }, { value: "PER_SQFT", label: "Per sq ft per month" }, { value: "ACTUAL", label: "Actual cost / reimbursement" }, { value: "OTHER", label: "Other (see note)" }]} />
             {form.maintenance.method === "FIXED" ? <Input type="number" placeholder="₹ per month" value={form.maintenance.amount} onChange={setM("amount")} /> : null}
+            {form.maintenance.method === "PER_SQFT" ? <>
+              <Input type="number" placeholder="₹ per sq ft" aria-label="Rate per sq ft" value={form.maintenance.rate} onChange={setM("rate")} />
+              <Input type="number" placeholder={officeArea ? `Area (office: ${officeArea} sq ft)` : "Area in sq ft"} aria-label="Area in sq ft" value={form.maintenance.area} onChange={setM("area")} />
+              <div className="text-[12.5px] sm:col-span-3" style={MUT}>Total maintenance: <b>{money(perSqftTotal)}</b> per month ({form.maintenance.rate || 0} × {form.maintenance.area || officeArea || 0} sq ft)</div>
+            </> : null}
             <Input placeholder="Note" value={form.maintenance.note} onChange={setM("note")} />
           </div>
           {side === "TENANT" ? (
@@ -391,6 +545,7 @@ export const AgreementDialog = ({ side, officeId, agreement, tenantId, onClose, 
             <Input label="What changed (amendment note)" className="sm:col-span-3" value={amendmentNote} onChange={(e) => setAmendmentNote(e.target.value)} />
           </div>
         ) : null}
+        <DocumentSlots title="Agreement documents" types={AGREEMENT_DOC_TYPES} value={docs} onChange={setDocs} extraLabel="Document name" onError={setError} />
         {editing ? <p className="text-[12px]" style={FNT}>Saving rebuilds only future, untouched rows of the schedule. Paid, part-paid, promised, disputed and past rows stay exactly as they are.</p> : null}
         <ErrorLine message={error} />
       </div>
@@ -404,6 +559,8 @@ export const TenantDialog = ({ tenant, onClose, onSaved }) => {
   const [form, setForm] = useState(() => ({ legalName: "", tradeName: "", entityType: "COMPANY", businessAddress: "", registeredAddress: "", pan: "", gstin: "", cin: "", llpin: "", tan: "", notes: "", contacts: [{ role: "PRIMARY", name: "", designation: "", phone: "", email: "" }], ...(tenant || {}) }));
   const [error, setError] = useState("");
   const [dupConfirm, setDupConfirm] = useState(false);
+  const [docs, setDocs] = useState({});
+  const entityItems = useEntityItems(form.entityType);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const setC = (i, k) => (e) => setForm((f) => ({ ...f, contacts: f.contacts.map((c, j) => (j === i ? { ...c, [k]: e.target.value } : c)) }));
   const save = async () => {
@@ -411,6 +568,8 @@ export const TenantDialog = ({ tenant, onClose, onSaved }) => {
       const body = { ...form, contacts: form.contacts.filter((c) => c.name.trim()), confirmDuplicate: dupConfirm };
       ["_id", "companyId", "tenantCode", "createdBy", "createdAt", "updatedAt", "__v"].forEach((k) => delete body[k]);
       const out = tenant?._id ? await updateTenant(tenant._id, body) : await createTenant(body);
+      const failed = hasPicked(docs) ? await attachTenantDocs(out.tenant._id, docs) : [];
+      if (failed.length) { setError(`Tenant saved, but these files could not be attached: ${failed.join(", ")}. Add them on the office's Documents tab.`); return; }
       onSaved(out.tenant); onClose();
     } catch (e) {
       if (e.response?.status === 409) setDupConfirm(true);
@@ -438,7 +597,7 @@ export const TenantDialog = ({ tenant, onClose, onSaved }) => {
           </div>
           {form.contacts.map((c, i) => (
             <div key={c._id || i} className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1.4fr_1fr_1fr_1.3fr_auto]">
-              <Select value={c.role} onChange={setC(i, "role")} options={options(meta?.tenantContactRoles || ["PRIMARY", "SIGNATORY"], (r) => ({ PRIMARY: "Primary", SIGNATORY: "Signing authority", ACCOUNTS: "Accounts / billing", TDS: "TDS / compliance", FACILITY: "Facility / admin", NOTICE: "Legal notices", OTHER: "Other" }[r] || titleCase(r)))} />
+              <Select value={c.role} onChange={setC(i, "role")} options={options(meta?.tenantContactRoles || ["PRIMARY", "SIGNATORY"], (r) => ({ PRIMARY: "Primary", SIGNATORY: "Signing authority", ACCOUNTS: "Accounts / billing", TDS: "TDS / compliance", FACILITY: "Facility / admin", NOTICE: "Legal notices", ESCALATION: "Escalation contact", OTHER: "Other" }[r] || titleCase(r)))} />
               <Input placeholder="Name" value={c.name} onChange={setC(i, "name")} />
               <Input placeholder="Designation" value={c.designation || ""} onChange={setC(i, "designation")} />
               <Input placeholder="Phone" value={c.phone || ""} onChange={setC(i, "phone")} />
@@ -448,6 +607,8 @@ export const TenantDialog = ({ tenant, onClose, onSaved }) => {
           ))}
         </div>
         <TextArea label="Notes" value={form.notes} onChange={set("notes")} />
+        <DocumentSlots title="Company documents" slots={entityItems} value={docs} onChange={setDocs} onError={setError} />
+        <p className="text-[11.5px]" style={FNT}>Signing authority papers (Aadhaar, PAN, photo) are uploaded per person on the office's Documents tab, once the signatory is saved.</p>
         <ErrorLine message={error} />
       </div>
     </Modal>
@@ -605,18 +766,60 @@ export const ChargeDialog = ({ officeId, direction, agreementId, onClose, onSave
   );
 };
 
-/* Deposit entry (2.8) or fit-out expense (2.9). */
-export const LedgerDialog = ({ officeId, kind, side, agreementId, onClose, onSaved }) => {
+/*
+ * Deposit entry (2.8), fit-out expense (2.9), registration / stamp duty (4.5),
+ * electricity bill (5.2) or a TDS / GST record (6.2, 7).
+ */
+const LEDGER_TITLES = { DEPOSIT: "Deposit entry", EXPENSE: "Fit-out expense", AGREEMENT_EXPENSE: "Registration / agreement expense", ELECTRICITY: "Electricity bill", TAX: "TDS / GST record" };
+export const LedgerDialog = ({ officeId, kind, side, agreementId, defaults = {}, onClose, onSaved }) => {
   const meta = useEnterpriseMeta();
-  const [form, setForm] = useState({ entryType: side === "OWNER" ? "PAID" : "COLLECTED", date: isoDate(new Date()), amount: "", amountPaid: "", category: "CIVIL", vendor: "", reference: "", reason: "", expectedSettlementDate: "", warrantyUntil: "", notes: "" });
+  const [form, setForm] = useState({ entryType: side === "OWNER" ? "PAID" : "COLLECTED", date: isoDate(new Date()), amount: "", amountPaid: "", category: "CIVIL", vendor: "", reference: "", reason: "", expectedSettlementDate: "", warrantyUntil: "", notes: "",
+    side: side || "OWNER", expenseType: "REGISTRATION", paymentDate: "", billingMonth: isoDate(new Date()).slice(0, 7), dueDate: "", provider: "", portalAmount: "",
+    taxType: "TDS", taxStatus: "PENDING", financialYear: currentFinancialYear(), period: "", baseAmount: "", rate: "", ...defaults });
   const [error, setError] = useState("");
   const [files, setFiles] = useState([]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const types = (meta?.depositEntryTypes || []).filter((t) => (side === "OWNER" ? t !== "COLLECTED" : t !== "PAID"));
+  const other = ["AGREEMENT_EXPENSE", "ELECTRICITY", "TAX"].includes(kind);
   const save = async () => {
-    try { await addLedgerEntry(officeId, { ...form, kind, side, agreementId, amount: num(form.amount), amountPaid: num(form.amountPaid), attachments: files }); onSaved(); onClose(); }
-    catch (e) { setError(toErrorMessage(e, "Could not save")); }
+    try {
+      const sideNow = kind === "DEPOSIT" ? side : other && kind !== "ELECTRICITY" ? form.side : side;
+      await addLedgerEntry(officeId, {
+        ...form, kind, side: sideNow, agreementId: kind === "DEPOSIT" ? agreementId : undefined,
+        amount: num(form.amount), amountPaid: num(form.amountPaid), portalAmount: num(form.portalAmount), baseAmount: num(form.baseAmount), rate: num(form.rate),
+        billingMonth: form.billingMonth ? `${form.billingMonth}-01` : "", attachments: files,
+      });
+      onSaved(); onClose();
+    } catch (e) { setError(toErrorMessage(e, "Could not save")); }
   };
+  if (other) {
+    return (
+      <Modal title={LEDGER_TITLES[kind]} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" onClick={save}>Save</Btn></>}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {kind !== "ELECTRICITY" ? <Select label={kind === "TAX" ? "Side" : "Agreement"} value={form.side} onChange={set("side")} options={[{ value: "OWNER", label: kind === "TAX" ? "Landlord side (we deduct / pay)" : "Landlord agreement" }, { value: "TENANT", label: kind === "TAX" ? "Tenant side (tenant deducts / we collect)" : "Tenant agreement" }]} /> : null}
+          {kind === "AGREEMENT_EXPENSE" ? <Select label="Expense" value={form.expenseType} onChange={set("expenseType")} options={(meta?.agreementExpenseTypes || ["REGISTRATION", "STAMP_DUTY", "LEGAL_FEES", "OTHER"]).map((v) => ({ value: v, label: { REGISTRATION: "Registration charges", STAMP_DUTY: "Stamp duty", LEGAL_FEES: "Legal / drafting fees", OTHER: "Other" }[v] || titleCase(v) }))} /> : null}
+          {kind === "ELECTRICITY" ? <><Input label="Billing month" type="month" value={form.billingMonth} onChange={set("billingMonth")} /><Input label="Provider / billed by" value={form.provider} onChange={set("provider")} /></> : null}
+          {kind === "TAX" ? <>
+            <Select label="Tax" value={form.taxType} onChange={set("taxType")} options={(meta?.taxTypes || ["TDS", "GST"]).map((v) => ({ value: v, label: v }))} />
+            <Input label="Financial year" value={form.financialYear} onChange={set("financialYear")} placeholder="2026-27" />
+            <Input label="Quarter / month" value={form.period} onChange={set("period")} placeholder="Q3 or Nov 2026" />
+            <Input label="Taxable amount (₹)" type="number" value={form.baseAmount} onChange={set("baseAmount")} />
+            <Input label="Rate %" type="number" value={form.rate} onChange={set("rate")} hint="(as confirmed by the accountant)" />
+            <Select label="Status" value={form.taxStatus} onChange={set("taxStatus")} options={(meta?.taxStatuses || ["PENDING"]).map((v) => ({ value: v, label: titleCase(v) }))} />
+          </> : null}
+          <Input label={kind === "ELECTRICITY" ? "Bill date" : "Date"} type="date" value={form.date} onChange={set("date")} />
+          <Input label={kind === "TAX" ? `${form.taxType} amount (₹)` : kind === "ELECTRICITY" ? "Bill amount (₹)" : "Amount (₹)"} type="number" value={form.amount} onChange={set("amount")} />
+          {kind === "ELECTRICITY" ? <><Input label="Due date" type="date" value={form.dueDate} onChange={set("dueDate")} /><Input label="Amount on the electricity board portal (₹)" hint="(IVRS check)" type="number" value={form.portalAmount} onChange={set("portalAmount")} /></> : null}
+          {kind !== "TAX" ? <Input label="Paid so far (₹)" hint={kind === "AGREEMENT_EXPENSE" ? "(blank = paid in full)" : undefined} type="number" value={form.amountPaid} onChange={set("amountPaid")} /> : null}
+          <Input label={kind === "TAX" ? "Deposit / payment date" : "Payment date"} type="date" value={form.paymentDate} onChange={set("paymentDate")} />
+          <Input label={kind === "TAX" ? "Challan / certificate no." : "Reference"} value={form.reference} onChange={set("reference")} />
+          <Input label="Notes" value={form.notes} onChange={set("notes")} />
+          <PendingFiles files={files} setFiles={setFiles} onError={setError} label={kind === "TAX" ? "Challan / TDS certificate / GST invoice" : kind === "ELECTRICITY" ? "Bill / receipt" : "Receipt / proof"} />
+        </div>
+        <div className="mt-3"><ErrorLine message={error} /></div>
+      </Modal>
+    );
+  }
   return (
     <Modal title={kind === "DEPOSIT" ? `${side === "OWNER" ? "Landlord" : "Tenant"} deposit entry` : "Fit-out expense"} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" onClick={save}>Save</Btn></>}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -634,3 +837,126 @@ export const LedgerDialog = ({ officeId, kind, side, agreementId, onClose, onSav
     </Modal>
   );
 };
+
+/*
+ * Record a notice period (11): start date and length; the expected vacating
+ * date is worked out (and can be corrected to what was agreed). On the start
+ * date the tenant and office move to Notice Period and an alert goes out.
+ */
+export const NoticeDialog = ({ agreement, onClose, onSaved }) => {
+  const [form, setForm] = useState({ activationDate: isoDate(new Date()), unit: agreement?.noticePeriodMonths ? "months" : "days", length: agreement?.noticePeriodMonths || 30, expectedVacatingDate: "", givenBy: agreement?.side === "OWNER" ? "LANDLORD" : "TENANT", remarks: "" });
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value, ...(["activationDate", "unit", "length"].includes(k) ? { expectedVacatingDate: "" } : {}) }));
+  const worked = noticeEndDate(form.activationDate, form.unit === "months" ? { months: Number(form.length) } : { days: Number(form.length) });
+  const expected = form.expectedVacatingDate || worked;
+  const save = async () => {
+    setSaving(true); setError("");
+    try {
+      const out = await recordNotice(agreement._id, {
+        activationDate: form.activationDate, ...(form.unit === "months" ? { durationMonths: Number(form.length) } : { durationDays: Number(form.length) }),
+        expectedVacatingDate: form.expectedVacatingDate || undefined, givenBy: form.givenBy, remarks: form.remarks,
+        documentUrl: file?.url, documentName: file?.name,
+      });
+      onSaved(out); onClose();
+    } catch (e) { setError(toErrorMessage(e, "Could not record the notice")); }
+    finally { setSaving(false); }
+  };
+  return <Modal title={`Record notice · ${agreement?.agreementCode || ""}`} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" disabled={saving || !form.activationDate || !expected} onClick={save}><BellRing size={14} /> Save notice</Btn></>}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Input label="Notice activation date" type="date" value={form.activationDate} onChange={set("activationDate")} />
+      <Select label="Notice given by" value={form.givenBy} onChange={set("givenBy")} options={[{ value: "TENANT", label: "Tenant" }, { value: "COMPANY", label: "The Office On Rent" }, { value: "LANDLORD", label: "Landlord" }]} />
+      <Input label="Notice duration" type="number" min="1" value={form.length} onChange={set("length")} />
+      <Select label="In" value={form.unit} onChange={set("unit")} options={[{ value: "months", label: "Months" }, { value: "days", label: "Days" }]} />
+      <Input label="Expected vacating date" hint={form.expectedVacatingDate ? "(changed by hand)" : "(worked out)"} type="date" value={expected} onChange={set("expectedVacatingDate")} />
+      <div className="flex items-end"><FilePickButton label={file ? `Notice: ${file.name}` : "Attach notice letter"} onError={setError} onUploaded={async (f) => setFile(f)} /></div>
+      <TextArea label="Remarks" className="sm:col-span-2" value={form.remarks} onChange={set("remarks")} />
+      <p className="text-[12px] sm:col-span-2" style={FNT}>From {form.activationDate ? fmtDate(form.activationDate) : "the start date"} the agreement shows as on notice, the office as Notice Period and as an upcoming vacancy; the assigned employee and management get an alert that day.</p>
+      <div className="sm:col-span-2"><ErrorLine message={error} /></div>
+    </div>
+  </Modal>;
+};
+
+/*
+ * End the current tenant's occupancy (12.1). The tenant, agreement,
+ * documents, payments and deposits are kept as history; only future unbilled
+ * rent after the last billable date is dropped.
+ */
+export const EndOccupancyDialog = ({ office, agreement, tenant, onClose, onSaved }) => {
+  const meta = useEnterpriseMeta();
+  const expected = isoDate(agreement?.notice?.expectedVacatingDate || agreement?.noticeExpiryDate || new Date());
+  const today = isoDate(new Date());
+  const [form, setForm] = useState({ vacatingDate: expected < today ? expected : today, billingEndDate: "", reason: "", nextStatus: "READY_VACANT", closeOutNotes: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const save = async () => {
+    setSaving(true); setError("");
+    try { onSaved(await endOccupancy(office._id, { ...form, billingEndDate: form.billingEndDate || undefined })); onClose(); }
+    catch (e) { setError(toErrorMessage(e, "Could not end the occupancy")); }
+    finally { setSaving(false); }
+  };
+  return <Modal title={`End occupancy · ${tenant?.legalName || ""}`} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn tone="primary" disabled={saving || !form.vacatingDate} onClick={save}><LogOut size={14} /> End occupancy</Btn></>}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Input label="Vacating date" hint="(today or earlier)" type="date" max={today} value={form.vacatingDate} onChange={set("vacatingDate")} />
+      <Input label="Last billable date" hint="(blank = vacating date)" type="date" value={form.billingEndDate} onChange={set("billingEndDate")} />
+      <Select label="Office status after" value={form.nextStatus} onChange={set("nextStatus")} options={statusOptions((meta?.operationalStatuses || ["READY_VACANT"]).filter((s2) => !["OCCUPIED", "NOTICE_EXIT", "TENANT_ONBOARDING"].includes(s2)))} />
+      <Input label="Reason" value={form.reason} onChange={set("reason")} placeholder="Notice served / lease expired / moved out" />
+      <TextArea label="Handover / close-out notes" className="sm:col-span-2" value={form.closeOutNotes} onChange={set("closeOutNotes")} />
+      <p className="text-[12px] sm:col-span-2" style={FNT}>{tenant?.legalName || "The tenant"}'s record, agreement {agreement?.agreementCode}, documents, payments, deposits and TDS / GST stay in the office's occupancy history. Deposit refunds are recorded on the Deposits tab. You can then add the next tenant.</p>
+      <div className="sm:col-span-2"><ErrorLine message={error} /></div>
+    </div>
+  </Modal>;
+};
+
+/*
+ * Landlord KYC (3): PAN, Aadhaar and the company documents from the company
+ * checklist for the owner's entity type, plus any number of extra company
+ * files. Only users allowed to download client documents can open them; each
+ * upload, review and download is logged.
+ */
+const KYC_TONE = { PENDING: "mute", UPLOADED: "info", UNDER_REVIEW: "warn", VERIFIED: "ok", REJECTED: "bad", NOT_APPLICABLE: "mute" };
+export const OwnerKycPanel = ({ owner, canManage, canDownload }) => {
+  const [kyc, setKyc] = useState(null);
+  const [error, setError] = useState("");
+  const [label, setLabel] = useState("");
+  const load = () => getOwnerKyc(owner._id).then(setKyc).catch((e) => setError(toErrorMessage(e, "Could not load KYC")));
+  useEffect(() => { load(); }, [owner._id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const upload = (row) => async (file) => { await uploadEnterpriseDocument({ scope: "OWNER", ownerId: owner._id, checklistKey: row?.key || "", label: row?.label || label, category: "KYC", url: file.url, name: file.name }); setLabel(""); load(); };
+  const review = async (doc, status, row) => {
+    const notes = ["REJECTED", "NOT_APPLICABLE"].includes(status) ? window.prompt(status === "REJECTED" ? "Why is it rejected?" : "Why is it not applicable?", "") : "";
+    if (notes === null) return;
+    try { await reviewEnterpriseDocument(doc?._id, { status, notes, row: row ? { scope: "OWNER", ownerId: owner._id, checklistKey: row.key, label: row.label } : null }); load(); }
+    catch (e) { setError(toErrorMessage(e)); }
+  };
+  if (!kyc) return <div className="text-[13px]" style={FNT}>{error || "Loading KYC…"}</div>;
+  const line = (row, doc) => {
+    const latest = doc?.versions?.[doc.versions.length - 1];
+    const status = doc?.status || "PENDING";
+    return <div key={row?.key || doc._id} className="flex flex-wrap items-center gap-2 py-2 text-[13px]" style={{ borderTop: "1px solid var(--g-div)" }}>
+      <div className="min-w-[180px] flex-1"><b>{row?.label || doc.label}</b>{row && !row.required ? <span style={FNT}> (optional)</span> : null}{doc?.notes ? <div className="text-[12px]" style={MUT}>{doc.notes}</div> : null}</div>
+      <Tag tone={KYC_TONE[status]}>{titleCase(status)}</Tag>
+      {latest ? (canDownload ? <a href={latest.url} target="_blank" rel="noreferrer" className="text-[12.5px] font-semibold" style={{ color: "var(--g-b)" }}>Open v{doc.versions.length}</a> : <span className="text-[12px]" style={FNT}>restricted</span>) : null}
+      <FilePickButton label={latest ? "New version" : "Upload"} onError={setError} onUploaded={doc && !row ? async (file) => { await uploadEnterpriseDocument({ documentId: doc._id, scope: "OWNER", ownerId: owner._id, url: file.url, name: file.name }); load(); } : upload(row)} />
+      {canManage && latest && status !== "VERIFIED" ? <Btn onClick={() => review(doc, "VERIFIED")}>Verify</Btn> : null}
+      {canManage && latest && status !== "REJECTED" ? <Btn onClick={() => review(doc, "REJECTED")}>Reject</Btn> : null}
+      {canManage && row && !latest && status !== "NOT_APPLICABLE" ? <Btn onClick={() => review(null, "NOT_APPLICABLE", row)}>N/A</Btn> : null}
+    </div>;
+  };
+  return <div>
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px]" style={MUT}><ShieldCheck size={14} /> {kyc.verified}/{kyc.required} required verified · {titleCase(kyc.entityType)} owner · company documents follow the company checklist for this entity type</div>
+    {kyc.rows.map((r) => line(r, r.document))}
+    {(kyc.extraDocuments || []).map((d) => line(null, d))}
+    <div className="mt-2 flex flex-wrap items-end gap-2" style={{ borderTop: "1px solid var(--g-div)", paddingTop: 8 }}>
+      <Input label="Other company document" placeholder="e.g. Board resolution, MOA, GST certificate" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <FilePickButton label="Upload" disabled={!label.trim()} onError={setError} onUploaded={upload(null)} />
+    </div>
+    <p className="mt-2 text-[11.5px]" style={FNT}>Kept in the protected folder: only the Admin or users allowed to download client documents can open these, and every upload, review and download is logged.</p>
+    <ErrorLine message={error} />
+  </div>;
+};
+
+export const OwnerKycDialog = ({ owner, canManage, canDownload, onClose }) => <Modal width={820} title={`KYC · ${owner.name}`} onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
+  <OwnerKycPanel owner={owner} canManage={canManage} canDownload={canDownload} />
+</Modal>;

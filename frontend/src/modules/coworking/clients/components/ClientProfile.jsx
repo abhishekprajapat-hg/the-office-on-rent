@@ -268,6 +268,8 @@ const ClientProfile = ({ client, onOpenCabin, onRecordPayment, onDocumentsChange
                   <span className="w-16 shrink-0 text-right text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
                     {stay.months} mo
                   </span>
+                  {stay.monthlyRent ? <span className="hidden w-24 shrink-0 text-right text-[11.5px] tabular-nums text-slate-500 sm:inline dark:text-slate-400">₹{Number(stay.monthlyRent).toLocaleString("en-IN")}/mo</span> : null}
+                  {stay.notice?.activationDate ? <span className="text-[11px] text-amber-700 dark:text-amber-400" title={stay.notice.remarks || ""}>notice {formatDate(stay.notice.activationDate)}</span> : null}
                 </li>
               ))}
             </ol>

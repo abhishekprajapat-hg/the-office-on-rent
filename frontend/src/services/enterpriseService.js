@@ -2,7 +2,7 @@ import api from "./api";
 
 /* Enterprise leasing (Developmental Updates Oct 2026 - Update 02). */
 export const getEnterpriseMeta = async () => (await api.get("/enterprise/meta")).data;
-export const getEnterpriseDashboard = async () => (await api.get("/enterprise/dashboard")).data;
+export const getEnterpriseDashboard = async (params) => (await api.get("/enterprise/dashboard", { params })).data;
 export const getEnterpriseReport = async (params) => (await api.get("/enterprise/report", { params })).data;
 export const listOffices = async () => (await api.get("/enterprise/offices")).data;
 export const listEnterpriseAgreements = async () => (await api.get("/enterprise/agreements")).data;
@@ -37,3 +37,12 @@ export const addEnterpriseAttachment = async (payload) => (await api.post("/ente
 export const listEnterpriseReminders = async (params) => (await api.get("/enterprise/reminders", { params })).data;
 export const markEnterpriseReminderDone = async (id, payload = {}) => (await api.post(`/enterprise/reminders/${id}/done`, payload)).data;
 export const runEnterpriseReminders = async () => (await api.post("/enterprise/reminders/run")).data;
+
+/* Enhancement Nov 2026: buildings, landlord KYC, notice period, ending an occupancy, occupancy history. */
+export const listEnterpriseBuildings = async () => (await api.get("/enterprise/buildings")).data;
+export const getOwnerKyc = async (id) => (await api.get(`/enterprise/owners/${id}/kyc`)).data;
+export const recordNotice = async (agreementId, payload) => (await api.post(`/enterprise/agreements/${agreementId}/notice`, payload)).data;
+export const endOccupancy = async (officeId, payload) => (await api.post(`/enterprise/offices/${officeId}/end-occupancy`, payload)).data;
+export const getOccupancyHistory = async (params) => (await api.get("/enterprise/occupancy", { params })).data;
+export const getOwnerDetail = async (id) => (await api.get(`/enterprise/owners/${id}/detail`)).data;
+export const getTenantDetail = async (id) => (await api.get(`/enterprise/tenants/${id}/detail`)).data;

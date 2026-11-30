@@ -234,6 +234,9 @@ const startEnterpriseReminderSweep = () => {
     try {
       const { created, cleared } = await require("./services/enterprise.service").runReminders();
       if (created || cleared) logger.info({ created, cleared, message: "Enterprise reminder sweep completed" });
+      // Co-working notice periods share the sweep (Enhancement Nov 2026, 11).
+      const { sent } = await require("./services/coworkingNotice.service").runCoworkingNoticeAlerts();
+      if (sent) logger.info({ sent, message: "Co-working notice alerts sent" });
     } catch (error) {
       logger.error({ error: error.message, message: "Enterprise reminder sweep failed" });
     } finally {

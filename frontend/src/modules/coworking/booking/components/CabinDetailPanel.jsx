@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
   Ban,
+  BellRing,
   CalendarPlus,
   FileText,
   History,
@@ -25,6 +26,33 @@ import { STATUS_META } from "../cabinData";
 import DocumentChecklist from "./DocumentChecklist";
 import { usePermissions } from "../../../../context/usePermissions";
 import { isRestrictedClientFile, RESTRICTED_DOCUMENT_NOTE } from "../../../../utils/clientDocumentAccess";
+import { noticeEndDate, todayIso } from "../../../../utils/noticePeriod";
+
+/*
+ * Record a client's notice (Enhancement Nov 2026, 11): when it starts and how
+ * many days it runs; the expected vacating date is worked out and can be
+ * corrected to match what was agreed.
+ */
+const NoticeForm = ({ contract, onSave, onCancel }) => {
+  const [form, setForm] = useState({ activationDate: todayIso(), durationDays: String(contract.noticePeriodDays ?? 30), remarks: "", expectedVacatingDate: "" });
+  const expected = form.expectedVacatingDate || noticeEndDate(form.activationDate, { days: Number(form.durationDays) || 0 });
+  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value, ...(key !== "expectedVacatingDate" && key !== "remarks" ? { expectedVacatingDate: "" } : {}) }));
+  const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[12.5px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";
+  return (
+    <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 dark:border-amber-500/30 dark:bg-amber-500/10">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice starts<input type="date" className={field} value={form.activationDate} onChange={set("activationDate")} /></label>
+        <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice period (days)<input type="number" min="1" className={field} value={form.durationDays} onChange={set("durationDays")} /></label>
+        <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Expected vacating date<input type="date" className={field} value={expected} onChange={set("expectedVacatingDate")} /></label>
+        <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Remarks<textarea rows={2} className={field} value={form.remarks} onChange={set("remarks")} /></label>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!form.activationDate || !expected} onClick={() => onSave({ activationDate: form.activationDate, durationDays: Number(form.durationDays) || 0, expectedVacatingDate: expected, remarks: form.remarks })}>Save notice</Button>
+        <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+};
 
 /*
  * Everything known about one cabin, in the order a manager asks for it:
@@ -98,6 +126,7 @@ const CabinFacts = ({ cabin }) => (
 
 const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTransfer, onOpenClient, onEditClient, propertyLabel }) => {
   const { canDownloadClientDocuments } = usePermissions();
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const meta = STATUS_META[cabin.status];
   const contract = cabin.contract;
   const isLet = cabin.status === "BOOKED" || cabin.status === "RESERVED";
@@ -226,6 +255,12 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
               />
               <Row label="Token paid" value={formatCurrency(contract.tokenAmount || 0)} />
               <Row label="Notice period" value={`${contract.noticePeriodDays ?? 30} days`} />
+              {["ACTIVE", "SCHEDULED"].includes(contract.noticeStatus) ? (
+                <Row
+                  label={contract.noticeStatus === "ACTIVE" ? "On notice" : "Notice starts"}
+                  value={<span className="font-semibold text-amber-700 dark:text-amber-400">{formatDate(contract.notice.activationDate)} · vacating {formatDate(contract.notice.expectedVacatingDate)}{contract.vacatesInDays != null && contract.vacatesInDays >= 0 ? ` (${contract.vacatesInDays} days)` : ""}</span>}
+                />
+              ) : null}
               <Row label="Date of birth" value={formatDate(clientDateOfBirth) || "-"} />
               <div className="mt-3 border-t pt-2"><h4 className="text-xs font-semibold">Security Cheque</h4><Row label="Cheque number" value={contract.securityCheque?.number} /><Row label="Bank" value={contract.securityCheque?.bank} /><Row label="Amount" value={formatCurrency(contract.securityCheque?.amount || 0)} /><Row label="Cheque date" value={contract.securityCheque?.date} />{contract.securityCheque?.file?.url && !canDownloadClientDocuments && isRestrictedClientFile(contract.securityCheque.file.url) ? <Row label="Cheque copy" value={RESTRICTED_DOCUMENT_NOTE} /> : contract.securityCheque?.file?.url ? <Row label="Cheque copy" value={<a href={contract.securityCheque.file.url} target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">View {contract.securityCheque.file.fileName || "cheque"}</a>} /> : <Row label="Cheque copy" value="Not uploaded" />}</div>
               <Row
@@ -288,6 +323,15 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
                   >
                     Release cabin
                   </Button>
+                  {["ACTIVE", "SCHEDULED"].includes(contract.noticeStatus) ? (
+                    <Button size="sm" variant="secondary" leftIcon={BellRing} className="col-span-2" onClick={() => onAction({ type: "WITHDRAW_NOTICE", cabinCode: cabin.code })}>
+                      Withdraw notice
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="secondary" leftIcon={BellRing} className="col-span-2" onClick={() => setNoticeOpen((open) => !open)}>
+                      Record notice period
+                    </Button>
+                  )}
                 </>
               ) : (
                 <>
@@ -305,6 +349,10 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
               )}
             </div>
           </Section>
+
+          {noticeOpen && cabin.status === "BOOKED" ? (
+            <NoticeForm contract={contract} onCancel={() => setNoticeOpen(false)} onSave={(notice) => { setNoticeOpen(false); onAction({ type: "GIVE_NOTICE", cabinCode: cabin.code, ...notice }); }} />
+          ) : null}
 
           <Section title="Client documents" count={cabin.client.documents?.length || 0} icon={FileText}>
             <DocumentChecklist

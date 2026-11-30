@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { OWNER_CONTACT_ROLES } = require("../constants/enterprise.constants");
+const { OWNER_CONTACT_ROLES, ENTITY_TYPES } = require("../constants/enterprise.constants");
 
 // Each owner keeps its own contacts (PA, property manager, accountant...) so the
 // master lease never needs a CRM contact (2.2).
@@ -19,6 +19,8 @@ const enterpriseOwnerSchema = new mongoose.Schema({
   ownerCode: { type: String, required: true, trim: true, maxlength: 20 },
   name: { type: String, required: true, trim: true, maxlength: 200 },
   entityName: { type: String, trim: true, maxlength: 240, default: "" },
+  // Decides which company documents the KYC checklist asks for (3).
+  entityType: { type: String, enum: ENTITY_TYPES, default: "INDIVIDUAL" },
   phone: { type: String, trim: true, maxlength: 30, default: "" },
   email: { type: String, trim: true, maxlength: 200, default: "" },
   address: { type: String, trim: true, maxlength: 500, default: "" },

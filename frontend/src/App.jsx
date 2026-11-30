@@ -76,6 +76,7 @@ const DbContactPage = lazy(() => import("./modules/database/DbContactPage"));
 const EnterpriseWorkspacePage = lazy(() => import("./modules/enterprise/EnterpriseWorkspacePage"));
 const EnterpriseOfficePage = lazy(() => import("./modules/enterprise/EnterpriseOfficePage"));
 const EnterpriseDashboard = lazy(() => import("./modules/enterprise/EnterpriseDashboard"));
+const EnterprisePartyPage = lazy(() => import("./modules/enterprise/EnterprisePartyPage"));
 const BrokerDatabase = lazy(() => import("./modules/inventory/BrokerDatabase"));
 const AssetVault = lazy(() => import("./modules/inventory/AssetVault"));
 const InventoryDetails = lazy(() => import("./modules/inventory/InventoryDetails"));
@@ -837,9 +838,12 @@ export default function App() {
       <Route path="/enterprise/offices" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
       <Route path="/enterprise/tenants" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
       <Route path="/enterprise/owners" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
-      <Route path="/enterprise/agreements" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
+      {/* Agreements and documents now live on each owner's and tenant's own page. */}
+      <Route path="/enterprise/agreements" element={<Navigate to="/enterprise/owners" replace />} />
       <Route path="/enterprise/payments" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
-      <Route path="/enterprise/documents" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
+      <Route path="/enterprise/documents" element={<Navigate to="/enterprise/tenants" replace />} />
+      <Route path="/enterprise/owners/:partyId" element={withPageAccess("enterprise", <EnterprisePartyPage />, ["ADMIN", "MANAGER"])} />
+      <Route path="/enterprise/tenants/:partyId" element={withPageAccess("enterprise", <EnterprisePartyPage />, ["ADMIN", "MANAGER"])} />
       <Route path="/enterprise/reports" element={withPageAccess("enterprise", <EnterpriseWorkspacePage />, ["ADMIN", "MANAGER"])} />
       <Route path="/enterprise/offices/:officeId" element={withPageAccess("enterprise", <EnterpriseOfficePage />, ["ADMIN", "MANAGER"])} />
       {/* Replaced by the two pages above; existing links still resolve. */}
