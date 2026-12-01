@@ -18,7 +18,8 @@ const { verifySignature } = require("../src/services/whatsappDashboard.service")
 
 test("lead type from words: one way only, and the company's own name does not count", () => {
   assert.equal(typeFromText("2 BHK flat in Vijay Nagar"), "RESIDENTIAL");
-  assert.equal(typeFromText("Office space for 20 seats"), "COMMERCIAL");
+  assert.equal(typeFromText("Office space for 20 seats"), "COWORKING", "seats say coworking (owner 1 Dec 2026)");
+  assert.equal(typeFromText("Office space in Vijay Nagar"), "COMMERCIAL");
   assert.equal(typeFromText("The Office on Rent - Villas Nov"), "RESIDENTIAL", "'Office on Rent' is the brand, not a signal");
   assert.equal(typeFromText("theofficeonrent_leads_form"), "");
   assert.equal(typeFromText("shop or flat, anything"), "", "mixed words decide nothing");
@@ -35,7 +36,7 @@ test("Meta lead type: form setting, then the type question, then all answers, th
   assert.equal(detectMetaLeadType({ formId: "9", fieldRows: [{ name: "what_are_you_looking_for?", values: ["Commercial space"] }], defaultType: "" }).type, "COMMERCIAL");
   assert.equal(detectMetaLeadType({ formId: "9", fieldRows: [{ name: "full_name", values: ["Asha"] }, { name: "budget", values: ["3 BHK under 80L"] }], defaultType: "" }).type, "RESIDENTIAL");
   const fromAd = detectMetaLeadType({ formId: "9", fieldRows: [{ name: "full_name", values: ["Asha"] }], names: { ad: "Nov creative 2", adset: "Indore 25-45", campaign: "Coworking seats - Indore" }, defaultType: "" });
-  assert.equal(fromAd.type, "COMMERCIAL");
+  assert.equal(fromAd.type, "COWORKING");
   assert.match(fromAd.from, /campaign name/);
   assert.deepEqual(detectMetaLeadType({ formId: "9", fieldRows: [], defaultType: "" }), { type: "", from: "" });
   assert.equal(detectMetaLeadType({ formId: "9", fieldRows: [], defaultType: "residential" }).type, "RESIDENTIAL");
@@ -187,7 +188,7 @@ test("a Meta form lead gets its type on arrival and goes to an executive of that
 
   const replies = {
     "lead-a": { id: "lead-a", form_id: "form-x", ad_name: "Creative 3", adset_name: "Indore", campaign_name: "The Office on Rent | 2BHK flats Nov", field_data: [{ name: "full_name", values: ["Asha"] }, { name: "phone_number", values: ["+919811111111"] }] },
-    "lead-b": { id: "lead-b", form_id: "form-x", campaign_name: "Leads Nov", field_data: [{ name: "full_name", values: ["Ravi"] }, { name: "phone_number", values: ["+919822222222"] }, { name: "what_type_of_property_are_you_looking_for?", values: ["Office / coworking"] }] },
+    "lead-b": { id: "lead-b", form_id: "form-x", campaign_name: "Leads Nov", field_data: [{ name: "full_name", values: ["Ravi"] }, { name: "phone_number", values: ["+919822222222"] }, { name: "what_type_of_property_are_you_looking_for?", values: ["Office / showroom"] }] },
     "lead-c": { id: "lead-c", form_id: "form-resi", campaign_name: "Office space Nov", field_data: [{ name: "full_name", values: ["Meena"] }, { name: "phone_number", values: ["+919833333333"] }] },
   };
   const originalGet = axios.get;
@@ -218,9 +219,14 @@ test("a Meta form lead gets its type on arrival and goes to an executive of that
   }
 });
 
-test("coworking: a form set to COWORKING is typed so (never guessed from words); a rebalance moves NPC leads, not follow-ups", async (t) => {
+test("coworking: a form set to COWORKING or coworking words type a lead so; a rebalance moves NPC leads, not follow-ups", async (t) => {
   assert.equal(detectMetaLeadType({ formId: "444", fieldRows: [], formTypes: parseFormTypes("444:COWORKING"), defaultType: "" }).type, "COWORKING");
-  assert.equal(typeFromText("coworking seats"), "COMMERCIAL", "words alone never say coworking");
+  assert.equal(typeFromText("coworking seats"), "COWORKING", "owner 1 Dec 2026: coworking words say coworking");
+  assert.equal(typeFromText("Office / co-working"), "COWORKING", "ahead of the commercial words");
+  assert.equal(typeFromText("10 seater cabin"), "COWORKING");
+  assert.equal(typeFromText("office space"), "COMMERCIAL");
+  assert.equal(typeFromText("2BHK flat or coworking desk"), "", "residential and coworking together: no guess");
+  assert.equal(typeFromText("The Office on Rent | Nov"), "", "the brand's 'office' is not a signal");
   if (!reachable) return t.skip("no test database");
   people.cw1 = await makeUser({ name: "Coworking One", email: "cw1@oor.test", role: "INSIDE_EXECUTIVE", roleType: "COWORKING" });
   people.cw2 = await makeUser({ name: "Coworking Two", email: "cw2@oor.test", role: "INSIDE_EXECUTIVE", roleType: "COWORKING" });

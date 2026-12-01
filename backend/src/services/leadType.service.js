@@ -2,9 +2,10 @@
 // lead without a type as commercial (who it is assigned to and who can see it), so a Meta form lead
 // for a flat used to go to the commercial team. Order: the owner's own form-to-type setting, the
 // form's answers, then the ad / ad set / campaign names; nothing is guessed when the words disagree.
-// COWORKING (its own team) is used only when set on purpose - a form's setting or the default type -
-// never guessed from words: a coworking lead goes only to coworking (or BOTH) executives, so a guess
-// could leave it unassigned where there are none. Coworking words count as commercial.
+// COWORKING (owner's decision, 1 Dec 2026): coworking words (co-working, seats, desks, cabins) type a
+// lead COWORKING ahead of other commercial words, so the coworking team gets it. A coworking lead goes
+// only to coworking (or BOTH) executives, so keep at least one active or it waits unassigned.
+// Residential words together with coworking or commercial words still give no type.
 
 const INVENTORY_TYPES = Object.freeze(["COMMERCIAL", "RESIDENTIAL", "COWORKING"]);
 
@@ -32,15 +33,22 @@ const COMMERCIAL_WORDS = [
   /\bshops?\b/,
   /\bshowrooms?\b/,
   /\bretail\b/,
-  /\bco-?working\b/,
   /\bwarehouses?\b/,
   /\bgodowns?\b/,
   /\bindustrial\b/,
   /\bworkspaces?\b/,
+  /\bshed\b/,
+];
+
+// Checked before the commercial words: "office / coworking" or "10 seats in an office" is coworking.
+const COWORKING_WORDS = [
+  /\bco-?\s?working\b/,
+  /\bco-?\s?work\b/,
   /\bcabins?\b/,
   /\bseats?\b/,
+  /\bseaters?\b/,
   /\bdesks?\b/,
-  /\bshed\b/,
+  /\bhot\s?desking\b/,
 ];
 
 // The company's own name says "office", and appears in campaign and form names; it is not a signal.
@@ -53,14 +61,16 @@ const normalizeType = (value) => {
   return INVENTORY_TYPES.includes(normalized) ? normalized : "";
 };
 
-/** COMMERCIAL / RESIDENTIAL when the words point one way only, else "". */
+/** COWORKING / COMMERCIAL / RESIDENTIAL when the words point one way only, else "". */
 const typeFromText = (value) => {
   const text = String(value || "").toLowerCase().replace(/[_]+/g, " ").replace(BRAND, " ");
   if (!text.trim()) return "";
   const residential = RESIDENTIAL_WORDS.some((pattern) => pattern.test(text));
-  const commercial = COMMERCIAL_WORDS.some((pattern) => pattern.test(text));
+  const coworking = COWORKING_WORDS.some((pattern) => pattern.test(text));
+  const commercial = coworking || COMMERCIAL_WORDS.some((pattern) => pattern.test(text));
   if (residential === commercial) return "";
-  return residential ? "RESIDENTIAL" : "COMMERCIAL";
+  if (residential) return "RESIDENTIAL";
+  return coworking ? "COWORKING" : "COMMERCIAL";
 };
 
 /**
