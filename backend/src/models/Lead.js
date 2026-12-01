@@ -244,7 +244,7 @@ const leadSchema = new mongoose.Schema(
 
     source: {
       type: String,
-      enum: ["META", "MANUAL"],
+      enum: ["META", "MANUAL", "WHATSAPP", "WEBSITE"],
       required: true
     },
 
@@ -264,6 +264,46 @@ const leadSchema = new mongoose.Schema(
       ],
       default: "",
       trim: true,
+    },
+
+    // Set when the company's WhatsApp dashboard sends or links this lead: its chat follows the lead's
+    // owner (see services/whatsappDashboard.service.js).
+    whatsapp: {
+      chatId: { type: String, default: "", trim: true },
+      linkedAt: { type: Date, default: null },
+      adId: { type: String, default: "", trim: true },
+      adHeadline: { type: String, default: "", trim: true },
+      adUrl: { type: String, default: "", trim: true },
+      firstMessage: { type: String, default: "", trim: true },
+      // A chat started from the website's WhatsApp button: the page, and the property on it.
+      websitePage: { type: String, default: "", trim: true },
+      websiteProperty: { type: String, default: "", trim: true },
+    },
+
+    // The customer's agreement to WhatsApp messages from the company (the website form's tick, or an
+    // executive recording that the customer agreed). Automatic WhatsApp messages need it.
+    whatsappConsent: {
+      given: { type: Boolean, default: false },
+      at: { type: Date, default: null },
+      source: { type: String, default: "", trim: true },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    },
+
+    // Set when the company's website sends an enquiry for this number: the latest enquiry's details,
+    // and the ids already received so a retried send is not counted twice.
+    website: {
+      name: { type: String, default: "", trim: true },
+      email: { type: String, default: "", trim: true },
+      workspaceType: { type: String, default: "", trim: true },
+      teamSize: { type: String, default: "", trim: true },
+      timeline: { type: String, default: "", trim: true },
+      message: { type: String, default: "", trim: true },
+      page: { type: String, default: "", trim: true },
+      property: { type: String, default: "", trim: true },
+      enquiryIds: { type: [String], default: undefined },
+      enquiries: { type: Number, default: 0 },
+      firstEnquiryAt: { type: Date, default: null },
+      lastEnquiryAt: { type: Date, default: null },
     },
 
     status: {
