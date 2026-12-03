@@ -71,7 +71,7 @@ export const ProfileScreen = () => {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerStyle: { backgroundColor: colors.surface },
+      headerStyle: { backgroundColor: colors.modal },
       headerRight: () => (
         <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setEditing((value) => !value)}>
           <Text variant="bodyStrong" color="primary" style={styles.headerAction}>
@@ -247,6 +247,15 @@ export const ProfileScreen = () => {
                 {formatDate(profile.createdAt)}
               </Text>
             </View>
+          ) : null}
+          {profile?.role !== "ADMIN" ? (
+            <Pressable onPress={() => navigation.navigate("MyRequests")} style={styles.info} accessibilityRole="button">
+              <Icon name="hourglass-outline" size={17} color={colors.textFaint} />
+              <Text variant="small" color="muted" style={styles.infoLabel}>
+                My requests
+              </Text>
+              <Icon name="chevron-forward" size={15} color={colors.textFaint} />
+            </Pressable>
           ) : null}
           <Pressable onPress={() => navigation.navigate("Settings")} style={styles.info} accessibilityRole="button">
             <Icon name="settings-outline" size={17} color={colors.textFaint} />

@@ -6,15 +6,17 @@ export type AccessProfile = {
   enforcePageAccess: boolean;
   /* An employee-level page selection; only then does a page grant widen what a role may do (checkRoleOrPageAction). */
   hasExplicitPageOverride?: boolean;
+  /* May open coworking and Enterprise client documents (requirements 16 Oct 2026, section 09). */
+  canDownloadClientDocuments?: boolean;
 };
 
 // These routes are still restricted to management by their APIs.
 const ROLE_ONLY_PAGES = new Set(["admin_team", "admin_notifications", "admin_console", "admin_meta_ads", "settings"]);
 
 export const getMyAccess = async (): Promise<AccessProfile> => {
-  const { data } = await api.get<{ access?: AccessProfile }>("/access/me");
+  const { data } = await api.get<{ access?: AccessProfile; canDownloadClientDocuments?: boolean }>("/access/me");
   if (!data?.access || !Array.isArray(data.access.permissions)) throw new Error("Unable to load page access");
-  return data.access;
+  return { ...data.access, canDownloadClientDocuments: Boolean(data.canDownloadClientDocuments) };
 };
 
 export const canPage = (access: AccessProfile | null, page: string) =>

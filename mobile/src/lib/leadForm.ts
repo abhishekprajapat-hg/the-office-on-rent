@@ -5,6 +5,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const validateNewLead = (form: { name: string; phone: string; email: string }) => {
   const errors: Partial<Record<"name" | "phone" | "email", string>> = {};
   if (form.name.trim().length < 2) errors.name = "Enter the client's name";
+  // Same rule as the server (14 Nov 2026): "55440" typed into the name box is not a name.
+  else if (!/\p{L}/u.test(form.name)) errors.name = "Name must contain letters - it can't be only numbers or symbols";
 
   const digits = form.phone.replace(/[^\d]/g, "");
   // A bare 10-digit Indian mobile, or one written with its country code.

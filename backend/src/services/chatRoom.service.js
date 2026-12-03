@@ -88,10 +88,27 @@ const detectMediaKind = ({ kind, mimeType }) => {
   return "file";
 };
 
+/*
+ * A file uploaded to this CRM comes back as the server's own relative path
+ * (/api/uploads/files/<category>/<file>, see upload.controller.js), so it
+ * stays same-origin and behind the file-access gate. Those are accepted as
+ * they are; anything else must be an absolute http(s) link. Without this,
+ * every photo or file sent in chat from the web or the app was refused with
+ * "Invalid media URL".
+ */
+const OWN_UPLOAD_PATH = /^\/api\/uploads\/files\/[a-z0-9-]+\/[^/?#\\]+$/i;
+
 const ensureHttpUrl = (value) => {
   const url = sanitizeText(value);
   if (!url) {
     throw createHttpError(400, "Media URL is required");
+  }
+
+  if (url.startsWith("/")) {
+    if (!OWN_UPLOAD_PATH.test(url) || url.includes("..")) {
+      throw createHttpError(400, "Invalid media URL");
+    }
+    return url.slice(0, 2048);
   }
 
   try {
@@ -1516,6 +1533,7 @@ const listEscalationLogs = async ({ user, roomId = null, limit = 80 }) => {
 
 module.exports = {
   createHttpError,
+  ensureHttpUrl,
   toPositiveInt,
   getContactUsers,
   listRoomsForUser,

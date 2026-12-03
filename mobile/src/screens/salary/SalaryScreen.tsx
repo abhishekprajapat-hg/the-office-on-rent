@@ -5,6 +5,8 @@ import { isForbidden } from "../../api/client";
 import { getMySalary, type Salary } from "../../api/salary";
 import { formatDate, monthKeyOf, monthLabel, rupees, shiftMonth } from "../../lib/format";
 import { useQuery } from "../../lib/useQuery";
+import { useUser } from "../../auth/AuthProvider";
+import { isManagement } from "../../lib/roles";
 import { useTheme } from "../../theme/ThemeProvider";
 import { Body, Button, EmptyState, ErrorState, GroupLabel, Icon, ListCard, Loading, Text, FilterDropdown } from "../../ui";
 
@@ -21,6 +23,7 @@ const coverage = (salary: Salary) => {
 
 /* Design 13: month chips, blue payable card, line items, day tiles. Web: modules/salary (my salary). */
 export const SalaryScreen = () => {
+  const manager = isManagement(useUser().role);
   const navigation = useNavigation();
   const { colors } = useTheme();
   const current = monthKeyOf();
@@ -34,12 +37,19 @@ export const SalaryScreen = () => {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Pressable accessibilityRole="button" accessibilityLabel="Refresh" onPress={refresh} hitSlop={8}>
-          <Icon name="refresh" size={20} color={colors.primary} />
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 16 }}>
+          {manager ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Team salaries" onPress={() => navigation.navigate("TeamSalary")} hitSlop={8}>
+              <Icon name="people-outline" size={20} color={colors.primary} />
+            </Pressable>
+          ) : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh" onPress={refresh} hitSlop={8}>
+            <Icon name="refresh" size={20} color={colors.primary} />
+          </Pressable>
+        </View>
       ),
     });
-  }, [navigation, refresh, colors.primary]);
+  }, [navigation, refresh, colors.primary, manager]);
 
   const months = [0, -1, -2, -3, -4, -5].map((delta) => shiftMonth(current, delta));
 

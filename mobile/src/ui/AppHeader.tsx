@@ -1,15 +1,18 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeStackHeaderProps } from "@react-navigation/native-stack";
 import { useTheme } from "../theme/ThemeProvider";
+import { glassShadow, radius } from "../theme/tokens";
 import { Icon } from "./Icon";
 import { Text } from "./Text";
+import { Wallpaper } from "./Wallpaper";
 
 /*
- * The design's compact pushed-screen header: blue chevron on the left (or
- * "Cancel" on a modal), 16px bold centred title, an optional action on the
- * right, sitting on the screen background with no bar or shadow.
+ * Pushed-screen header in the web's glass style (glass.css .app-context-header):
+ * a floating glass bar with 24px corners over the wallpaper, a 42px glass
+ * square for Back (or "Cancel" on a modal), the bold title on the left and
+ * the screen's own action on the right.
  */
 export const AppHeader = ({ navigation, options, route, back }: NativeStackHeaderProps) => {
   const { colors } = useTheme();
@@ -18,35 +21,50 @@ export const AppHeader = ({ navigation, options, route, back }: NativeStackHeade
   const modal = options.presentation === "modal";
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate("Tabs"));
   const right = options.headerRight?.({ tintColor: colors.primary, canGoBack: Boolean(back) });
-  // Modals (New lead, New task…) sit on white with a hairline under the header.
-  const background = (options.headerStyle as { backgroundColor?: string } | undefined)?.backgroundColor || (modal ? colors.surface : colors.bg);
+  // An iOS page-sheet modal starts below the top of the window, so it doesn't share the screen's wallpaper slice.
+  const inSheet = modal && Platform.OS === "ios";
   return (
-    <View style={[{ backgroundColor: background, paddingTop: insets.top }, modal && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
-      <View style={styles.bar}>
-        <View style={styles.side}>
-          <Pressable accessibilityRole="button" accessibilityLabel={modal ? "Cancel" : "Back"} onPress={goBack} hitSlop={10}>
-            {modal ? (
-              <Text variant="body" color="muted" style={styles.cancel}>
-                Cancel
-              </Text>
-            ) : (
-              <Icon name="chevron-back" size={22} color={colors.primary} />
-            )}
-          </Pressable>
-        </View>
-        <Text variant="body" numberOfLines={1} style={styles.title} accessibilityRole="header">
+    <View style={[styles.wrap, { paddingTop: inSheet ? 10 : insets.top + 6 }]}>
+      <Wallpaper />
+      <View style={[styles.bar, { backgroundColor: colors.surface, borderColor: colors.border }, glassShadow(colors)]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={modal ? "Cancel" : "Back"}
+          onPress={goBack}
+          hitSlop={8}
+          style={({ pressed }) => [modal ? styles.cancelBox : styles.iconBox, { backgroundColor: pressed ? colors.glassHi : colors.surfaceAlt, borderColor: colors.border }]}
+        >
+          {modal ? (
+            <Text variant="smallStrong" color="muted">
+              Cancel
+            </Text>
+          ) : (
+            <Icon name="chevron-back" size={19} color={colors.text} />
+          )}
+        </Pressable>
+        <Text variant="heading" numberOfLines={1} style={styles.title} accessibilityRole="header">
           {title}
         </Text>
-        <View style={[styles.side, styles.right]}>{right}</View>
+        <View style={styles.right}>{right}</View>
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  bar: { height: 36, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 },
-  side: { width: 72, flexDirection: "row", alignItems: "center" },
-  right: { justifyContent: "flex-end" },
-  title: { flex: 1, textAlign: "center", fontSize: 16, fontFamily: "PlusJakartaSans_700Bold" },
-  cancel: { fontFamily: "PlusJakartaSans_600SemiBold" },
+  wrap: { paddingHorizontal: 10, paddingBottom: 8, overflow: "hidden" },
+  bar: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingLeft: 8,
+    paddingRight: 12,
+    borderRadius: radius.sheet,
+    borderWidth: 1,
+  },
+  iconBox: { width: 42, height: 42, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  cancelBox: { height: 42, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  title: { flex: 1, fontSize: 17, letterSpacing: -0.2 },
+  right: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

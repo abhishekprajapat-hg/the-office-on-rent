@@ -7,7 +7,8 @@ import * as Notifications from "expo-notifications";
 import { api, errorMessage } from "../api/client";
 import { pushProblem, type PushStatus } from "../lib/pushStatus";
 
-const TOKEN_KEY = "expo_push_token";
+const EXPO_TOKEN_KEY = "expo_push_token";
+const FCM_TOKEN_KEY = "fcm_push_token";
 
 /*
  * Where registration stands, shown in Settings: a phone that silently never
@@ -29,7 +30,7 @@ const subscribe = (listener: () => void) => {
 export const usePushStatus = () => useSyncExternalStore(subscribe, () => status, () => status);
 
 /*
- * Registers this phone with the server's Expo push channel, so chat messages
+ * Registers this phone with the server's push channel, so chat messages
  * and task updates reach it while the app is closed. The server keys the row
  * on the token, so a phone that changes hands moves to the new user.
  */
@@ -61,14 +62,26 @@ export const registerForPush = async () => {
       setStatus({ state: "denied", detail: "Notifications are turned off for this app. Turn them on in the phone's settings." });
       return null;
     }
-    const projectId = (Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId) as string | undefined;
-    const { data: token } = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
-    await api.post("/push/subscribe", { kind: "EXPO", token });
-    await AsyncStorage.setItem(TOKEN_KEY, token);
+    let token: string;
+    if (Platform.OS === "android") {
+      token = String((await Notifications.getDevicePushTokenAsync()).data);
+      await api.post("/push/subscribe", { kind: "FCM", token });
+      await AsyncStorage.setItem(FCM_TOKEN_KEY, token);
+      // Clean up the old Expo subscription after the new native token is saved.
+      const oldToken = await AsyncStorage.getItem(EXPO_TOKEN_KEY);
+      if (oldToken) {
+        await api.post("/push/unsubscribe", { endpoint: oldToken }).then(() => AsyncStorage.removeItem(EXPO_TOKEN_KEY)).catch(() => {});
+      }
+    } else {
+      const projectId = (Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId) as string | undefined;
+      token = (await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)).data;
+      await api.post("/push/subscribe", { kind: "EXPO", token });
+      await AsyncStorage.setItem(EXPO_TOKEN_KEY, token);
+    }
     setStatus({ state: "registered" });
     return token;
   } catch (err) {
-    const raw = err instanceof Error ? err.message : errorMessage(err);
+    const raw = errorMessage(err);
     setStatus({ state: "error", detail: pushProblem(raw) });
     throw err;
   }
@@ -77,10 +90,12 @@ export const registerForPush = async () => {
 /* On sign-out, stop delivering this user's notifications to this phone. */
 export const unregisterPush = async () => {
   setStatus({ state: "off" });
-  const token = await AsyncStorage.getItem(TOKEN_KEY);
-  if (!token) return;
-  await api.post("/push/unsubscribe", { endpoint: token }).catch(() => {});
-  await AsyncStorage.removeItem(TOKEN_KEY);
+  for (const key of [FCM_TOKEN_KEY, EXPO_TOKEN_KEY]) {
+    const token = await AsyncStorage.getItem(key);
+    if (!token) continue;
+    await api.post("/push/unsubscribe", { endpoint: token }).catch(() => {});
+    await AsyncStorage.removeItem(key);
+  }
 };
 
 export const sendTestPush = async () => {

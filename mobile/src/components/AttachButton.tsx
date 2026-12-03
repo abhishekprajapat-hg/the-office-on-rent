@@ -78,7 +78,7 @@ export const AttachButton = ({
           accessibilityLabel="Attach a file"
           disabled={disabled || busy}
           onPress={() => setOpen(true)}
-          style={[styles.compact, { backgroundColor: colors.bg }]}
+          style={[styles.compact, { backgroundColor: colors.field }]}
         >
           {busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="add" size={22} color={colors.textMuted} />}
         </Pressable>

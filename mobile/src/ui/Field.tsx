@@ -45,7 +45,7 @@ export const Field = forwardRef<TextInput, Props>(({ label, icon, error, hint, s
             {
               borderColor,
               borderWidth: focused || error ? 1.5 : 1,
-              backgroundColor: focused || surface ? colors.surface : colors.bg,
+              backgroundColor: focused ? colors.glassHi : surface ? colors.surface : colors.field,
             },
             compact && styles.compact,
           ]}

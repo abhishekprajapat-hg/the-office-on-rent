@@ -147,7 +147,7 @@ export const AssistantScreen = ({ navigation }: RootScreenProps<"Assistant">) =>
           )
         }
       />
-      <View style={[styles.composer, { borderTopColor: colors.border, backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 10) }]}>
+      <View style={[styles.composer, { borderTopColor: colors.border, backgroundColor: colors.modal, paddingBottom: Math.max(insets.bottom, 10) }]}>
         <TextInput
           value={draft}
           onChangeText={setDraft}
@@ -199,7 +199,7 @@ const ReplyData = ({ data, navigation }: { data: Record<string, unknown>; naviga
           key={`lead-${lead.id}`}
           accessibilityRole="button"
           onPress={() => navigation.navigate("LeadDetail", { leadId: String(lead.id), name: lead.name })}
-          style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.surfaceAlt : colors.bg }]}
+          style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.surfaceAlt : colors.field }]}
         >
           <Avatar name={lead.name} size={30} />
           <View style={styles.flex}>
@@ -218,7 +218,7 @@ const ReplyData = ({ data, navigation }: { data: Record<string, unknown>; naviga
           key={`inv-${item.id}`}
           accessibilityRole="button"
           onPress={() => navigation.navigate("PropertyDetail", { id: String(item.id) })}
-          style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.surfaceAlt : colors.bg }]}
+          style={({ pressed }) => [styles.result, { borderColor: colors.border, backgroundColor: pressed ? colors.surfaceAlt : colors.field }]}
         >
           <Icon name="business-outline" size={18} color={colors.textMuted} />
           <View style={styles.flex}>
@@ -233,7 +233,7 @@ const ReplyData = ({ data, navigation }: { data: Record<string, unknown>; naviga
         </Pressable>
       ))}
       {performers.map((row) => (
-        <View key={`p-${row.userId}`} style={[styles.result, { borderColor: colors.border, backgroundColor: colors.bg }]}>
+        <View key={`p-${row.userId}`} style={[styles.result, { borderColor: colors.border, backgroundColor: colors.field }]}>
           <Text variant="smallStrong" color="muted" style={styles.rank}>
             #{row.rank}
           </Text>

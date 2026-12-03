@@ -43,6 +43,8 @@ export const linking: LinkingOptions<RootStackParamList> = {
       PersonTasks: "tasks/team/:assignedTo",
       TaskDetail: "tasks/:taskId",
       Leave: "attendance/leave",
+      DailyReport: "daily-reports",
+      TeamReports: "daily-reports/team",
       AttendanceHistory: "attendance/history",
       TeamAttendance: "attendance/team",
       MemberAttendance: "attendance/team/:userId",

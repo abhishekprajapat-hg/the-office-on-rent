@@ -31,7 +31,7 @@ export const Segmented = <T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             onPress={() => onChange(option.key)}
-            style={[styles.segItem, active && [styles.segActive, { backgroundColor: colors.surface }, scheme === "light" && styles.segShadow]]}
+            style={[styles.segItem, active && [styles.segActive, { backgroundColor: colors.glassHi }, scheme === "light" && styles.segShadow]]}
           >
             <Text variant="smallStrong" color={active ? colors.text : colors.textMuted} numberOfLines={1} style={styles.segLabel}>
               {option.label}
@@ -78,7 +78,7 @@ export const ListCard = ({ children, style }: { children: React.ReactNode; style
   return (
     <View style={[styles.listCard, { backgroundColor: colors.surface, borderColor: colors.border }, style]}>
       {rows.map((row, index) => (
-        <View key={index} style={index ? { borderTopWidth: 1, borderTopColor: colors.border } : null}>
+        <View key={index} style={index ? { borderTopWidth: 1, borderTopColor: colors.divider } : null}>
           {row}
         </View>
       ))}
@@ -336,26 +336,26 @@ export const CheckSquare = ({ checked, size = 22 }: { checked: boolean; size?: n
 /* ---------- Sheet grabber ---------- */
 export const Grabber = () => {
   const { colors } = useTheme();
-  return <View style={[styles.grabber, { backgroundColor: colors.border }]} />;
+  return <View style={[styles.grabber, { backgroundColor: colors.track }]} />;
 };
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  segTrack: { flexDirection: "row", padding: 4, borderRadius: radius.md },
+  segTrack: { flexDirection: "row", padding: 4, borderRadius: radius.md, borderWidth: 1, borderColor: "transparent" },
   segItem: { flex: 1, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 0 },
   segActive: {},
-  segShadow: { shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segShadow: { shadowColor: "#1e2d6e", shadowOpacity: 0.1, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
   segLabel: { fontSize: 13 },
   tile: { alignItems: "center", justifyContent: "center" },
-  listCard: { borderRadius: radius.lg, borderWidth: 1, overflow: "hidden" },
+  listCard: { borderRadius: radius.xl, borderWidth: 1, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 11, paddingHorizontal: 12 },
   rowTitle: { fontSize: 13.5 },
   rowSub: { fontSize: 11.5, lineHeight: 15 },
   fact: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
   factText: { fontSize: 12.5 },
   factValue: { textAlign: "right", maxWidth: "60%" },
-  stat: { flex: 1, borderWidth: 1, borderRadius: radius.lg, padding: 12, gap: 1 },
-  statShadow: { shadowColor: "#0e1630", shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, elevation: 2 },
+  stat: { flex: 1, borderWidth: 1, borderRadius: radius.xl, padding: 14, gap: 1 },
+  statShadow: { shadowColor: "#1e2d6e", shadowOpacity: 0.1, shadowRadius: 15, shadowOffset: { width: 0, height: 10 } },
   statIcon: { marginBottom: 8 },
   mini: { flex: 1, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 4, alignItems: "center", gap: 1 },
   miniValue: { fontSize: 17 },

@@ -16,3 +16,4 @@ export { EmptyState, ErrorState, InlineError, Loading, OfflineBanner } from "./S
 export { StatusPage, type StatusAction } from "./StatusPage";
 export { Text } from "./Text";
 export { Sheet } from "./Sheet";
+export { Wallpaper, WallpaperView } from "./Wallpaper";

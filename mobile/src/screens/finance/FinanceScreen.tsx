@@ -50,9 +50,14 @@ export const FinanceScreen = () => {
     navigation.setOptions({
       headerRight: data?.overview
         ? () => (
-            <Pressable accessibilityRole="button" accessibilityLabel="Record a payment" onPress={() => navigation.navigate("RecordPayment")} hitSlop={8}>
-              <Icon name="add-circle" size={24} color={colors.primary} />
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Revenue" onPress={() => navigation.navigate("Revenue")} hitSlop={8}>
+                <Icon name="trending-up-outline" size={21} color={colors.primary} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Record a payment" onPress={() => navigation.navigate("RecordPayment")} hitSlop={8}>
+                <Icon name="add-circle" size={24} color={colors.primary} />
+              </Pressable>
+            </View>
           )
         : undefined,
     });

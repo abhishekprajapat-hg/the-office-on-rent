@@ -60,7 +60,7 @@ export const TransferLeadScreen = ({ route, navigation }: RootScreenProps<"Trans
   return (
     <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
       <Pressable style={styles.flex} onPress={() => navigation.goBack()} accessibilityLabel="Close" />
-      <View style={[styles.panel, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
+      <View style={[styles.panel, { backgroundColor: colors.modal, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
         <Grabber />
         <View style={styles.head}>
           <Text variant="title" style={styles.title}>

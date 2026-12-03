@@ -9,6 +9,7 @@ import { useTheme } from "../theme/ThemeProvider";
 import { font } from "../theme/tokens";
 import { AppHeader } from "../ui/AppHeader";
 import { TabHeader } from "../ui/TabHeader";
+import { WallpaperView } from "../ui/Wallpaper";
 import { GlassTabBar } from "./GlassTabBar";
 import { homeKindFor, tabsShown } from "../lib/roleHome";
 import { clearTabBadges } from "../lib/tabBadges";
@@ -17,10 +18,17 @@ import { LoginScreen } from "../screens/auth/LoginScreen";
 import { HomeScreen } from "../screens/home/HomeScreen";
 import { AttendanceScreen } from "../screens/attendance/AttendanceScreen";
 import { LeaveScreen } from "../screens/attendance/LeaveScreen";
+import { DailyReportScreen } from "../screens/dailyReports/DailyReportScreen";
+import { EnterpriseDashboardScreen, EnterpriseOfficesScreen, EnterpriseOwnersScreen, EnterprisePaymentsScreen, EnterpriseReportsScreen, EnterpriseTenantsScreen } from "../screens/enterprise/EnterpriseScreens";
+import { EnterpriseOfficeScreen } from "../screens/enterprise/EnterpriseOfficeScreen";
+import { EnterprisePartyScreen } from "../screens/enterprise/EnterprisePartyScreen";
+import { TeamReportsScreen } from "../screens/dailyReports/TeamReportsScreen";
+import { DailyReportDetailScreen } from "../screens/dailyReports/DailyReportDetailScreen";
 import { AttendanceHistoryScreen } from "../screens/attendance/AttendanceHistoryScreen";
 import { TeamAttendanceScreen } from "../screens/attendance/TeamAttendanceScreen";
 import { MemberAttendanceScreen } from "../screens/attendance/MemberAttendanceScreen";
 import { OfficesScreen } from "../screens/attendance/OfficesScreen";
+import { WorkCalendarScreen } from "../screens/attendance/WorkCalendarScreen";
 import { SalaryScreen } from "../screens/salary/SalaryScreen";
 import { TeamSalaryScreen } from "../screens/salary/TeamSalaryScreen";
 import { MemberSalaryScreen } from "../screens/salary/MemberSalaryScreen";
@@ -106,6 +114,7 @@ const ClientsTab = asTab(ClientsScreen);
 const ListingsTab = asTab(InventoryScreen);
 
 const Tabs = () => {
+  const { colors } = useTheme();
   const { user, access } = useAuth();
   const role = user?.role;
   const kind = homeKindFor(role);
@@ -117,7 +126,13 @@ const Tabs = () => {
   const withHeader = { headerShown: true, header: (props: BottomTabHeaderProps) => <TabHeader {...props} /> };
 
   return (
-    <Tab.Navigator backBehavior="history" tabBar={(props) => <GlassTabBar {...props} />} screenOptions={{ headerShown: false }}>
+    <Tab.Navigator
+      backBehavior="history"
+      tabBar={(props) => <GlassTabBar {...props} />}
+      // Every tab is opaque with its own wallpaper: inactive tabs stay mounted underneath, so a see-through tab shows them through it.
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.wallBase } }}
+      screenLayout={({ children }) => <WallpaperView>{children}</WallpaperView>}
+    >
       <Tab.Screen name="Home" component={HomeScreen} />
       {allowed("leads") || allowed("my_leads") ? <Tab.Screen name="Leads" component={LeadsScreen} /> : null}
       {allowed("tasks") ? <Tab.Screen name="Tasks" component={TasksScreen} /> : null}
@@ -147,7 +162,7 @@ export const RootNavigator = () => {
       colors: {
         ...base.colors,
         primary: colors.primary,
-        background: colors.bg,
+        background: colors.wallBase,
         card: colors.surface,
         text: colors.text,
         border: colors.border,
@@ -158,15 +173,17 @@ export const RootNavigator = () => {
   return (
     <NavigationContainer theme={navTheme} linking={linking}>
       <Stack.Navigator
+        // The web's glass wallpaper behind every screen; see-through overlays keep the screen under them.
+        screenLayout={({ children, options }) => (options.presentation === "transparentModal" ? children : <WallpaperView>{children}</WallpaperView>)}
         screenOptions={{
           header: (props) => <AppHeader {...props} />,
           headerTintColor: colors.primary,
           headerTitleStyle: { fontFamily: font.bold, fontSize: 16, color: colors.text },
           headerTitleAlign: "center",
-          headerStyle: { backgroundColor: colors.bg },
+          headerStyle: { backgroundColor: colors.wallBase },
           headerShadowVisible: false,
           headerBackButtonDisplayMode: "minimal",
-          contentStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: colors.wallBase },
           ...(reduceMotion ? { animation: "none" as const } : {}),
         }}
       >
@@ -178,6 +195,22 @@ export const RootNavigator = () => {
             {action("leads", "create") || action("my_leads", "create") ? <Stack.Screen name="AddLead" component={AddLeadScreen} options={{ title: "New lead", presentation: "modal" }} /> : null}
             {allowed("tasks") ? <Stack.Screen name="TaskDetail" component={TaskDetailScreen} options={{ title: "Task" }} /> : null}
             {action("tasks", "create") ? <Stack.Screen name="NewTask" component={NewTaskScreen} options={{ title: "New task", presentation: "modal" }} /> : null}
+            <Stack.Screen name="DailyReport" component={DailyReportScreen} options={{ title: "Daily report" }} />
+            {/* Enterprise Offices: Admin and Manager with the page, as the web's routes. */}
+            {allowed("enterprise") && isManagement(user.role) ? (
+              <>
+                <Stack.Screen name="EnterpriseDashboard" component={EnterpriseDashboardScreen} options={{ title: "Enterprise Offices" }} />
+                <Stack.Screen name="EnterpriseOffices" component={EnterpriseOfficesScreen} options={{ title: "Offices" }} />
+                <Stack.Screen name="EnterpriseTenants" component={EnterpriseTenantsScreen} options={{ title: "Tenants" }} />
+                <Stack.Screen name="EnterpriseOwners" component={EnterpriseOwnersScreen} options={{ title: "Enterprise Owners" }} />
+                <Stack.Screen name="EnterprisePayments" component={EnterprisePaymentsScreen} options={{ title: "Payments & dues" }} />
+                <Stack.Screen name="EnterpriseReports" component={EnterpriseReportsScreen} options={{ title: "Enterprise reports" }} />
+                <Stack.Screen name="EnterpriseOffice" component={EnterpriseOfficeScreen} options={{ title: "Office" }} />
+                <Stack.Screen name="EnterpriseParty" component={EnterprisePartyScreen} options={{ title: "" }} />
+              </>
+            ) : null}
+            {isManagement(user.role) ? <Stack.Screen name="TeamReports" component={TeamReportsScreen} options={{ title: "Team reports" }} /> : null}
+            {isManagement(user.role) ? <Stack.Screen name="DailyReportDetail" component={DailyReportDetailScreen} options={{ title: "Report" }} /> : null}
             {allowed("attendance") ? <Stack.Screen name="Leave" component={LeaveScreen} options={{ title: "Leave" }} /> : null}
             {action("leads", "edit") || action("my_leads", "edit") ? <Stack.Screen name="EditLead" component={EditLeadScreen} options={{ title: "Edit lead", presentation: "modal" }} /> : null}
             {action("leads", "edit") || action("my_leads", "edit") ? <Stack.Screen name="EditRequirements" component={EditRequirementsScreen} options={{ title: "Requirements", presentation: "modal" }} /> : null}
@@ -226,6 +259,7 @@ export const RootNavigator = () => {
             {allowed("attendance") ? <Stack.Screen name="AttendanceHistory" component={AttendanceHistoryScreen} options={{ title: "History" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="TeamAttendance" component={TeamAttendanceScreen} options={{ title: "Team attendance" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="MemberAttendance" component={MemberAttendanceScreen} options={{ title: "Attendance" }} /> : null}
+            {action("attendance", "edit") && isManagement(user.role) ? <Stack.Screen name="WorkCalendar" component={WorkCalendarScreen} options={{ title: "Holidays & half day" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="Offices" component={OfficesScreen} options={{ title: "Offices" }} /> : null}
             {allowed("leads") && isManagement(user.role) ? <Stack.Screen name="LeadPool" component={LeadPoolScreen} options={{ title: "Lead pool" }} /> : null}
             {allowed("inventory") && user.role !== "CHANNEL_PARTNER" ? <Stack.Screen name="Contacts" component={ContactsScreen} options={{ title: "Contacts database" }} /> : null}

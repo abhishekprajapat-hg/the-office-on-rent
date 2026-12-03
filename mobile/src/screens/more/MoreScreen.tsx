@@ -1,181 +1,228 @@
-import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import Constants from "expo-constants";
+import React, { useEffect, useState } from "react";
+import { LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
 import { useAuth, useUser } from "../../auth/AuthProvider";
 import { canOpenPage, canDoPageAction } from "../../api/access";
 import { canMarkAttendance, isManagement, roleLabel } from "../../lib/roles";
 import { initials } from "../../lib/format";
-import { useFeed } from "../../notifications/feed";
-import { homeKindFor, tabsShown } from "../../lib/roleHome";
-import { chatInbox, useUnreadChats } from "../../notifications/chatInbox";
-import { api } from "../../api/client";
-import { useQuery } from "../../lib/useQuery";
 import { useTheme } from "../../theme/ThemeProvider";
-import { space } from "../../theme/tokens";
-import { Avatar, CountBubble, GroupLabel, Icon, IconTile, Screen, Text, type IconName } from "../../ui";
+import { glassShadow, radius } from "../../theme/tokens";
+import { Avatar, CountBubble, Icon, Screen, Text, type IconName } from "../../ui";
 
+type Item = { icon: IconName; label: string; onPress: () => void; badge?: number };
+type Group = { key: string; label: string; items: Item[] };
+
+const OPEN_KEY = "more_open_groups";
+
+/*
+ * More is the web's sidebar: the same groups and pages in the same order
+ * (workbenchNavigation SIDEBAR_GROUPS), each group a dropdown. Pages the web
+ * keeps inside another page (Leave, Team reports, Revenue, Roles…) are
+ * opened from inside that page here too. Which groups are open is remembered.
+ */
 export const MoreScreen = () => {
   const user = useUser();
   const { access, refreshAccess } = useAuth();
   const navigation = useNavigation();
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const [open, setOpen] = useState<string[]>(["WORK", "SALES"]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(OPEN_KEY)
+      .then((stored) => {
+        const parsed = stored ? JSON.parse(stored) : null;
+        if (Array.isArray(parsed)) setOpen(parsed.filter((key) => typeof key === "string"));
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggle = (key: string) => {
+    if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.create(220, "easeInEaseOut", "opacity"));
+    setOpen((list) => {
+      const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+      AsyncStorage.setItem(OPEN_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
 
   const role = user.role;
-  const unread = useFeed().filter((item) => !item.read).length;
   const allowed = (page: string) => canOpenPage(user, access, page);
-  // Modules this role's tab bar doesn't carry (Home by Role) get a tile here instead.
-  const inBar = tabsShown(homeKindFor(role), user, access);
+  const can = (page: string, action: string) => canDoPageAction(user, access, page, action);
   const goTab = (screen: "Leads" | "Tasks" | "Attendance") => navigation.navigate("Tabs", { screen });
-  // Badges for the design's tiles: unread chats and leads still waiting in the pool.
-  const unreadChats = useUnreadChats();
-  const { data: badges } = useQuery(async () => {
-    const [, pool] = await Promise.all([
-      allowed("chat") ? chatInbox.refresh() : null,
-      isManagement(role) && allowed("leads")
-        ? api
-            .get("/leads", { params: { page: 1, limit: 1, assignedTo: "UNASSIGNED", fields: "_id" } })
-            .then((res) => Number(res.data?.pagination?.totalCount ?? res.data?.pagination?.total ?? 0))
-            .catch(() => 0)
-        : 0,
-    ]);
-    return { pool };
-  }, [role, access]);
-  // Same four groups as design 41; a tile appears once its module is built and the role may open it.
-  const groups: { label: string; items: Tile[] }[] = [
+  const go = (screen: string) => () => (navigation as unknown as { navigate: (name: string) => void }).navigate(screen);
+
+  const pick = (items: (Item | null | false)[]) => items.filter(Boolean) as Item[];
+  const management = isManagement(role);
+  const partner = role === "CHANNEL_PARTNER";
+  // Exactly the web sidebar's pages (workbenchNavigation SIDEBAR_GROUPS), same names and order.
+  // Home is the first tab. Database is added when that module reaches the app.
+  const groups: Group[] = [
     {
-      label: "Sales",
-      items: [
-        (allowed("leads") || allowed("my_leads")) && !inBar.has("Leads") ? { icon: "people", label: "Leads", onPress: () => goTab("Leads") } : null,
-        allowed("inventory") && !inBar.has("ListingsTab") ? { icon: "business", label: "Inventory", onPress: () => navigation.navigate("Inventory") } : null,
-        allowed("projects") ? { icon: "albums", label: "Projects", onPress: () => navigation.navigate("Projects") } : null,
-        allowed("inventory") && role !== "CHANNEL_PARTNER" ? { icon: "person-circle", label: "Owners & brokers", onPress: () => navigation.navigate("Contacts") } : null,
-        allowed("leads") && isManagement(role) ? { icon: "file-tray-full", label: "Lead pool", badge: badges?.pool, onPress: () => navigation.navigate("LeadPool") } : null,
-        allowed("leads") && isManagement(role) ? { icon: "git-network", label: "Team pipeline", onPress: () => navigation.navigate("TeamPipeline") } : null,
-        (canDoPageAction(user, access, "leads", "create") || canDoPageAction(user, access, "my_leads", "create")) ? { icon: "cloud-upload", label: "Bulk upload", onPress: () => navigation.navigate("BulkUpload") } : null,
-      ].filter(Boolean) as Tile[],
-    },
-    {
+      key: "WORK",
       label: "Work",
-      items: [
-        allowed("chat") ? { icon: "chatbubbles", label: "Team chat", badge: unreadChats, onPress: () => navigation.navigate("Chats") } : null,
-        allowed("calendar") ? { icon: "calendar", label: "Calendar", onPress: () => navigation.navigate("Schedule") } : null,
-        allowed("field_ops") && !inBar.has("VisitsTab") ? { icon: "navigate", label: "Field ops", onPress: () => navigation.navigate("FieldOps") } : null,
-        { icon: "notifications", label: "Notifications", badge: unread, onPress: () => navigation.navigate("Notifications") },
-        isManagement(role) ? { icon: "search", label: "Search", onPress: () => navigation.navigate("Search") } : null,
-        allowed("tasks") && !inBar.has("Tasks") ? { icon: "checkbox", label: "Tasks", onPress: () => goTab("Tasks") } : null,
-        allowed("attendance") && canMarkAttendance(role) && !inBar.has("Attendance") ? { icon: "finger-print", label: "Attendance", onPress: () => goTab("Attendance") } : null,
-        allowed("attendance") ? { icon: "airplane", label: "Leave", onPress: () => navigation.navigate("Leave") } : null,
-        isManagement(role) && allowed("tasks") && !(role === "MANAGER" && inBar.has("TeamTab")) ? { icon: "bar-chart", label: "Team workload", onPress: () => navigation.navigate("TeamWorkload") } : null,
-        isManagement(role) && allowed("attendance") ? { icon: "people-circle", label: "Team attendance", onPress: () => navigation.navigate("TeamAttendance") } : null,
-      ].filter(Boolean) as Tile[],
+      items: pick([
+        allowed("tasks") && !partner && { icon: "checkbox-outline", label: "Tasks", onPress: () => goTab("Tasks") },
+        allowed("calendar") && { icon: "calendar-outline", label: "Calendar", onPress: go("Schedule") },
+        allowed("attendance") && { icon: "finger-print-outline", label: "Attendance", onPress: canMarkAttendance(role) ? () => goTab("Attendance") : go("TeamAttendance") },
+        allowed("salary") && { icon: "wallet-outline", label: "Salary", onPress: role === "ADMIN" ? go("TeamSalary") : go("Salary") },
+        allowed("performance") && { icon: "speedometer-outline", label: "Performance", onPress: go("Performance") },
+        !partner && { icon: "document-text-outline", label: "Daily Reports", onPress: go("DailyReport") },
+      ]),
     },
     {
-      label: "Money & people",
-      items: [
-        allowed("finance") ? { icon: "cash", label: "Finance", onPress: () => navigation.navigate("Finance") } : null,
-        allowed("finance") ? { icon: "trending-up", label: "Revenue", onPress: () => navigation.navigate("Revenue") } : null,
-        allowed("salary") && role !== "ADMIN" ? { icon: "wallet", label: "Salary", onPress: () => navigation.navigate("Salary") } : null,
-        allowed("salary") && isManagement(role) ? { icon: "people", label: "Team salaries", onPress: () => navigation.navigate("TeamSalary") } : null,
-        allowed("leaderboard") ? { icon: "trophy", label: "Leaderboard", onPress: () => navigation.navigate("Leaderboard") } : null,
-        allowed("targets") ? { icon: "flag", label: "Targets", onPress: () => navigation.navigate("Targets") } : null,
-        allowed("reports") ? { icon: "bar-chart", label: "Reports", onPress: () => navigation.navigate("Reports") } : null,
-        allowed("performance") ? { icon: "speedometer", label: "Performance", onPress: () => navigation.navigate("Performance") } : null,
-        allowed("attendance") ? { icon: "calendar-number", label: "Attendance history", onPress: () => navigation.navigate("AttendanceHistory") } : null,
-      ].filter(Boolean) as Tile[],
+      key: "SALES",
+      label: "Sales",
+      items: pick([
+        management && allowed("leads") && { icon: "people-outline", label: "Pipeline", onPress: () => goTab("Leads") },
+        !management && (allowed("my_leads") || allowed("leads")) && { icon: "briefcase-outline", label: "My Leads", onPress: () => goTab("Leads") },
+        allowed("inventory") && { icon: "business-outline", label: "Inventory", onPress: go("Inventory") },
+        allowed("inventory") && !partner && { icon: "book-outline", label: "Owner Database", onPress: () => navigation.navigate("Contacts", { kind: "OWNER" }) },
+        allowed("inventory") && !partner && { icon: "people-circle-outline", label: "Broker Database", onPress: () => navigation.navigate("Contacts", { kind: "BROKER" }) },
+        allowed("projects") && { icon: "layers-outline", label: "Projects", onPress: go("Projects") },
+        allowed("field_ops") && (management || role === "FIELD_EXECUTIVE") && { icon: "map-outline", label: "Field Ops", onPress: go("FieldOps") },
+      ]),
     },
     {
-      label: "Coworking & admin",
-      items: [
-        allowed("coworking_booking") && !inBar.has("BookingsTab") ? { icon: "grid", label: "Booking board", onPress: () => navigation.navigate("Bookings") } : null,
-        allowed("coworking_clients") && !inBar.has("ClientsTab") ? { icon: "briefcase", label: "Clients", onPress: () => navigation.navigate("Clients") } : null,
-        allowed("admin_team") && !(role === "ADMIN" && inBar.has("TeamTab")) ? { icon: "people", label: "Team access", onPress: () => navigation.navigate("Users") } : null,
-        allowed("admin_team") && isManagement(role) ? { icon: "id-card", label: "Roles", onPress: () => navigation.navigate("Roles") } : null,
-        allowed("admin_console") ? { icon: "shield-checkmark", label: "Admin", onPress: () => navigation.navigate("AdminConsole") } : null,
-        { icon: "settings", label: "Settings", onPress: () => navigation.navigate("Settings") },
-        role !== "ADMIN" ? { icon: "hourglass", label: "My requests", onPress: () => navigation.navigate("MyRequests") } : null,
-        allowed("admin_console") && !inBar.has("ApprovalsTab") ? { icon: "checkmark-done", label: "Approvals", onPress: () => navigation.navigate("Approvals") } : null,
-      ].filter(Boolean) as Tile[],
+      key: "BUSINESS",
+      label: "Business",
+      items: pick([
+        allowed("finance") && { icon: "pie-chart-outline", label: "Finance", onPress: go("Finance") },
+        allowed("reports") && management && { icon: "stats-chart-outline", label: "Reports", onPress: go("Reports") },
+        allowed("leaderboard") && { icon: "trophy-outline", label: "Leaderboard", onPress: go("Leaderboard") },
+        allowed("targets") && { icon: "flag-outline", label: "Targets", onPress: go("Targets") },
+      ]),
+    },
+    {
+      key: "ENTERPRISE",
+      label: "Enterprise Offices",
+      items: pick([
+        ...(allowed("enterprise") && management
+          ? ([
+              { icon: "pie-chart-outline", label: "Dashboard", onPress: go("EnterpriseDashboard") },
+              { icon: "business-outline", label: "Offices", onPress: go("EnterpriseOffices") },
+              { icon: "people-outline", label: "Tenants", onPress: go("EnterpriseTenants") },
+              { icon: "key-outline", label: "Owners", onPress: go("EnterpriseOwners") },
+              { icon: "wallet-outline", label: "Payments & dues", onPress: go("EnterprisePayments") },
+              { icon: "bar-chart-outline", label: "Reports", onPress: go("EnterpriseReports") },
+            ] as Item[])
+          : []),
+      ]),
+    },
+    {
+      key: "ADMIN",
+      label: "Admin",
+      items: pick([
+        allowed("admin_team") && management && { icon: "people-outline", label: "Team", onPress: go("Users") },
+        allowed("admin_console") && management && { icon: "shield-checkmark-outline", label: "Console", onPress: go("AdminConsole") },
+        allowed("admin_meta_ads") && management && { icon: "megaphone-outline", label: "Meta Ads", onPress: go("MetaAds") },
+        { icon: "settings-outline", label: "Settings", onPress: go("Settings") },
+      ]),
+    },
+    {
+      key: "COWORKING",
+      label: "Coworking",
+      items: pick([
+        allowed("coworking_booking") && { icon: "grid-outline", label: "Booking Board", onPress: go("Bookings") },
+        allowed("coworking_clients") && { icon: "briefcase-outline", label: "Clients", onPress: go("Clients") },
+      ]),
     },
   ].filter((group) => group.items.length);
 
   return (
     <Screen title="More" onRefresh={refreshAccess}>
+      {/* Profile, as the web sidebar's brand block: avatar, name and the role pill. */}
       <Pressable
-        onPress={() => navigation.navigate("Profile")}
+        onPress={go("Profile")}
         accessibilityRole="button"
         accessibilityLabel="Open profile"
-        style={({ pressed }) => [styles.profile, { backgroundColor: pressed ? colors.primaryPressed : colors.hero }]}
+        style={({ pressed }) => [styles.card, styles.profile, { backgroundColor: pressed ? colors.glassHi : colors.surface, borderColor: colors.border }, glassShadow(colors)]}
       >
-        <View style={[styles.meTile, { backgroundColor: colors.surface }]}>
+        <View style={[styles.me, { backgroundColor: colors.primary }]}>
           {user.profileImageUrl ? (
-            <Avatar name={user.name} uri={user.profileImageUrl} size={50} />
+            <Avatar name={user.name} uri={user.profileImageUrl} size={46} />
           ) : (
-            <Text variant="title" color={colors.primary} style={styles.meText}>
+            <Text variant="bodyStrong" color={colors.onPrimary}>
               {initials(user.name)}
             </Text>
           )}
         </View>
         <View style={styles.flex}>
-          <Text variant="heading" color={colors.onPrimary} numberOfLines={1} style={styles.meName}>
+          <Text variant="heading" numberOfLines={1}>
             {user.name}
           </Text>
-          <Text variant="small" color={colors.onPrimaryMuted} numberOfLines={1}>
-            {roleLabel(role)}
-          </Text>
-        </View>
-        <Icon name="chevron-forward" size={17} color={colors.onPrimaryMuted} />
-      </Pressable>
-
-      {groups.map((group) => (
-        <View key={group.label} style={styles.group}>
-          <GroupLabel>{group.label}</GroupLabel>
-          <View style={styles.grid}>
-            {group.items.map((item) => (
-              <Pressable
-                key={item.label}
-                onPress={item.onPress}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? colors.surfaceAlt : colors.surface, borderColor: colors.border }]}
-              >
-                <IconTile icon={item.icon} size={34} iconSize={17} />
-                {item.badge ? (
-                  <View style={styles.badge}>
-                    <CountBubble count={item.badge > 99 ? "99+" : item.badge} tone="danger" />
-                  </View>
-                ) : null}
-                <Text variant="tiny" align="center" numberOfLines={2} style={styles.tileLabel}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
-            {Array.from({ length: (4 - (group.items.length % 4)) % 4 }, (_, i) => (
-              <View key={`pad${i}`} style={styles.tilePad} />
-            ))}
+          <View style={[styles.rolePill, { backgroundColor: colors.primarySoft }]}>
+            <Text variant="tiny" color={colors.primary} numberOfLines={1}>
+              {roleLabel(role)}
+            </Text>
           </View>
         </View>
-      ))}
+        <Icon name="chevron-forward" size={17} color={colors.textFaint} />
+      </Pressable>
+
+
+      {groups.map((group) => {
+        const expanded = open.includes(group.key);
+        const total = group.items.reduce((sum, item) => sum + (item.badge || 0), 0);
+        return (
+          <View key={group.key} style={styles.group}>
+            <Pressable
+              onPress={() => toggle(group.key)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              accessibilityLabel={`${group.label}, ${group.items.length} items`}
+              style={styles.groupHead}
+              hitSlop={4}
+            >
+              <Text variant="label" color="faint" style={styles.flex}>
+                {group.label}
+              </Text>
+              {!expanded && total ? <CountBubble count={total > 99 ? "99+" : total} tone="danger" /> : null}
+              <Icon name={expanded ? "chevron-down" : "chevron-forward"} size={15} color={colors.textFaint} />
+            </Pressable>
+            {expanded ? (
+              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, glassShadow(colors, 0.08)]}>
+                {group.items.map((item, index) => (
+                  <Pressable
+                    key={item.label}
+                    onPress={item.onPress}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.badge ? `${item.label}, ${item.badge}` : item.label}
+                    style={({ pressed }) => [
+                      styles.row,
+                      index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+                      pressed && { backgroundColor: colors.surfaceAlt },
+                    ]}
+                  >
+                    <View style={[styles.rowIcon, { backgroundColor: colors.primarySoft }]}>
+                      <Icon name={item.icon} size={17} color={colors.primary} />
+                    </View>
+                    <Text variant="bodyStrong" numberOfLines={1} style={[styles.flex, styles.rowLabel]}>
+                      {item.label}
+                    </Text>
+                    {item.badge ? <CountBubble count={item.badge > 99 ? "99+" : item.badge} tone="danger" /> : null}
+                    <Icon name="chevron-forward" size={15} color={colors.textFaint} />
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
 
     </Screen>
   );
 };
 
-type Tile = { icon: IconName; label: string; onPress: () => void; badge?: number };
-
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  profile: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 20 },
-  meTile: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  meText: { fontSize: 17 },
-  meName: { fontSize: 15.5 },
+  card: { borderRadius: radius.xl, borderWidth: 1, overflow: "hidden" },
+  profile: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12 },
+  me: { width: 46, height: 46, borderRadius: radius.md, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  rolePill: { alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 9, height: 20, borderRadius: 10, justifyContent: "center" },
   group: { gap: 6 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  tile: { flexBasis: "23%", flexGrow: 1, alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 15, borderWidth: 1 },
-  badge: { position: "absolute", top: 6, right: 6, transform: [{ scale: 0.8 }] },
-  tilePad: { flexBasis: "23%", flexGrow: 1 },
-  tileLabel: { lineHeight: 13 },
-  setting: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12 },
-  settingLabel: { fontFamily: "PlusJakartaSans_600SemiBold", fontSize: 13.5 },
-  version: { fontSize: 11, marginTop: space.xs },
+  groupHead: { flexDirection: "row", alignItems: "center", gap: 8, height: 34, paddingHorizontal: 6 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 12 },
+  rowIcon: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  rowLabel: { fontSize: 14 },
 });

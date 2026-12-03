@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, mediaUrl } from "./client";
 
 export type ChatPerson = { _id: string; name: string; role?: string; roleLabel?: string; profileImageUrl?: string };
 
@@ -66,7 +66,12 @@ export const sendMessage = async (
   text: string,
   extra: { mediaAttachments?: Attachment[]; sharedProperty?: { inventoryId: string } } = {},
 ) => {
-  const res = await api.post<{ conversation: Conversation; message: ChatMessage }>("/chat/messages", { conversationId, text, ...extra });
+  // Uploads come back as the server's own path (/api/uploads/files/...). Until
+  // the chat server that accepts those paths is deployed, the live one only
+  // takes a full http(s) link and answers "Invalid media URL", so send the
+  // file's full address on the API's own host (same file, same access rules).
+  const body = extra.mediaAttachments ? { ...extra, mediaAttachments: extra.mediaAttachments.map((m) => ({ ...m, url: mediaUrl(m.url) || m.url })) } : extra;
+  const res = await api.post<{ conversation: Conversation; message: ChatMessage }>("/chat/messages", { conversationId, text, ...body });
   return res.data?.message || null;
 };
 

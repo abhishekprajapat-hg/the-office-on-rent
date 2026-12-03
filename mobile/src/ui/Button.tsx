@@ -1,5 +1,5 @@
 import React from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/ThemeProvider";
 import { radius, space } from "../theme/tokens";
 import { Icon, type IconName } from "./Icon";
@@ -41,7 +41,7 @@ export const Button = ({
 
   const palette = {
     primary: { bg: colors.primary, pressed: colors.primaryPressed, fg: colors.onPrimary, border: colors.primary, iconFg: colors.onPrimary },
-    secondary: { bg: colors.surface, pressed: colors.surfaceAlt, fg: colors.text, border: colors.border, iconFg: colors.primary },
+    secondary: { bg: colors.glassHi, pressed: colors.surfaceAlt, fg: colors.text, border: colors.border, iconFg: colors.text },
     soft: { bg: colors.primarySoft, pressed: colors.primarySoft, fg: colors.primary, border: colors.primarySoft, iconFg: colors.primary },
     ghost: { bg: "transparent", pressed: colors.surfaceAlt, fg: colors.primary, border: "transparent", iconFg: colors.primary },
     danger: { bg: colors.dangerSoft, pressed: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft, iconFg: colors.danger },
@@ -58,6 +58,8 @@ export const Button = ({
         styles.base,
         size === "sm" ? styles.sm : styles.md,
         { backgroundColor: pressed ? palette.pressed : palette.bg, borderColor: palette.border },
+        // The web's blue glow under primary buttons (--g-bglow); iOS only, Android elevation can't tint.
+        variant === "primary" && Platform.OS === "ios" && !inactive ? { shadowColor: colors.primary, shadowOpacity: 0.3, shadowRadius: 9, shadowOffset: { width: 0, height: 6 } } : null,
         inactive && { opacity: 0.55 },
         style,
       ]}
@@ -81,7 +83,7 @@ export const Button = ({
 
 const styles = StyleSheet.create({
   base: { borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  md: { minHeight: 52, paddingHorizontal: space.lg, borderRadius: 16 },
+  md: { minHeight: 50, paddingHorizontal: space.lg, borderRadius: 14 },
   sm: { minHeight: 36, paddingHorizontal: space.md, borderRadius: 11 },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
   mdLabel: { fontSize: 15 },

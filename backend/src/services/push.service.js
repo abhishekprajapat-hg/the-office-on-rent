@@ -2,6 +2,7 @@ const axios = require("axios");
 const webpush = require("web-push");
 const Subscription = require("../models/PushSubscription");
 const logger = require("../config/logger");
+const { isFcmConfigured, sendFcm } = require("./fcm.service");
 
 /*
  * Push notifications to a phone.
@@ -119,14 +120,31 @@ const sendToUser = async (userId, notification) => {
     if (!subscriptions.length) return result;
 
     /*
-     * Two transports, one collection. Expo devices go out even when VAPID is
-     * unset; browser subscriptions still need it, so they are skipped rather
-     * than attempted when it is missing.
+     * Three transports share one collection. Native delivery does not depend
+     * on the browser VAPID keys.
      */
     const expoRows = subscriptions.filter((row) => row.kind === "EXPO");
-    const webRows = configured ? subscriptions.filter((row) => row.kind !== "EXPO") : [];
+    const fcmRows = isFcmConfigured() ? subscriptions.filter((row) => row.kind === "FCM") : [];
+    const webRows = configured ? subscriptions.filter((row) => row.kind === "WEB") : [];
 
     await sendExpoBatch(expoRows, notification, result);
+    await Promise.all(fcmRows.map(async (row) => {
+      try {
+        await sendFcm(row.endpoint, notification);
+        result.sent += 1;
+        await Subscription.updateOne({ _id: row._id }, { $set: { lastSentAt: new Date(), failureCount: 0 } });
+      } catch (error) {
+        const codes = (error.response?.data?.error?.details || []).map((detail) => detail.errorCode);
+        if (codes.includes("UNREGISTERED") || codes.includes("SENDER_ID_MISMATCH")) {
+          await Subscription.deleteOne({ _id: row._id });
+          result.removed += 1;
+          return;
+        }
+        result.failed += 1;
+        await Subscription.updateOne({ _id: row._id }, { $inc: { failureCount: 1 } });
+        logger.warn({ statusCode: error.response?.status, error: error.message, message: "FCM push delivery failed" });
+      }
+    }));
     if (!webRows.length) return result;
 
     const payload = buildPayload(notification);

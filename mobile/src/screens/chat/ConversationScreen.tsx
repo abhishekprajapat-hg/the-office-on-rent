@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { errorMessage, mediaUrl } from "../../api/client";
@@ -45,6 +45,9 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
   const [attachMenu, setAttachMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Picked files wait here with a preview until Send, as on the web (up to 8).
+  const [queued, setQueued] = useState<QueuedMedia[]>([]);
+  const [sendingMedia, setSendingMedia] = useState(false);
   const [selected, setSelected] = useState<ChatMessage | null>(null);
   const [roomMenu, setRoomMenu] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -222,19 +225,42 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
     );
   });
 
-  const sendPhoto = async (source: "camera" | "library" | "file") => {
+  /* Pick a photo or file and add it to the selection; nothing is sent yet. */
+  const addMedia = async (source: "camera" | "library" | "file") => {
     setAttachError(null);
+    if (queued.length >= MAX_MEDIA) {
+      setAttachError(`You can attach up to ${MAX_MEDIA} files`);
+      return;
+    }
     try {
       const file: LocalFile | null = source === "file" ? await pickDocument() : await pickImage(source);
       if (!file) return;
       setUploading(true);
       const uploaded = await uploadFile(file, "chat");
-      const saved = await sendMessage(id, "", { mediaAttachments: [{ url: uploaded.url, name: uploaded.fileName, mimeType: uploaded.mimeType, size: uploaded.size }] });
-      if (saved) setMessages((current) => mergeMessage(current, saved));
+      setQueued((list) => [...list, { url: uploaded.url, name: uploaded.fileName, mimeType: uploaded.mimeType, size: uploaded.size, localUri: file.uri }].slice(0, MAX_MEDIA));
     } catch (err) {
       setAttachError(errorMessage(err));
     } finally {
       setUploading(false);
+    }
+  };
+
+  /* Send the selected files together, with the typed text as a note. */
+  const sendMedia = async () => {
+    if (!queued.length || sendingMedia) return;
+    setAttachError(null);
+    setSendingMedia(true);
+    const note = draft.trim();
+    try {
+      const saved = await sendMessage(id, note, { mediaAttachments: queued.map(({ url, name, mimeType, size }) => ({ url, name, mimeType, size })) });
+      if (saved) setMessages((current) => mergeMessage(current, saved));
+      setQueued([]);
+      setDraft("");
+      setLocalTyping(false);
+    } catch (err) {
+      setAttachError(errorMessage(err));
+    } finally {
+      setSendingMedia(false);
     }
   };
 
@@ -330,7 +356,7 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: colors.bg }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       {header}
       <FlatList
@@ -402,7 +428,67 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
           {typingLine(Object.keys(typing).map((userId) => room?.participants.find((person) => person._id === userId)?.name || "Someone"))}
         </Text>
       ) : null}
-            <View style={[styles.composer, { backgroundColor: colors.bg, paddingBottom: insets.bottom + space.sm }]}>
+      {queued.length || uploading ? (
+        <View style={[styles.tray, { backgroundColor: colors.modal, borderTopColor: colors.divider }]}>
+          <Text variant="tiny" color="muted">
+            SELECTED MEDIA · {queued.length}/{MAX_MEDIA}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trayRow} keyboardShouldPersistTaps="handled">
+            {queued.map((item, index) => {
+              const image = item.mimeType.startsWith("image/");
+              return (
+                <View key={`${item.url}-${index}`} style={[styles.thumb, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  {image ? (
+                    <Image source={{ uri: item.localUri || mediaUrl(item.url) }} style={styles.thumbImage} accessibilityLabel={item.name} />
+                  ) : (
+                    <View style={styles.thumbFile}>
+                      <Icon name={item.mimeType.startsWith("video/") ? "videocam-outline" : item.mimeType.startsWith("audio/") ? "musical-notes-outline" : "document-text-outline"} size={24} color={colors.textMuted} />
+                      <Text variant="tiny" numberOfLines={2} align="center">
+                        {item.name}
+                      </Text>
+                    </View>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.name}`}
+                    disabled={sendingMedia}
+                    onPress={() => setQueued((list) => list.filter((_, i) => i !== index))}
+                    hitSlop={6}
+                    style={styles.remove}
+                  >
+                    <Icon name="close" size={11} color="#fff" />
+                    <Text variant="tiny" color="#fff">
+                      Remove
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+            {uploading ? (
+              <View style={[styles.thumb, styles.thumbFile, { borderColor: colors.border, borderStyle: "dashed" }]}>
+                <ActivityIndicator color={colors.primary} />
+                <Text variant="tiny" color="muted">
+                  Uploading…
+                </Text>
+              </View>
+            ) : queued.length < MAX_MEDIA ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add more media"
+                disabled={sendingMedia}
+                onPress={() => setAttachMenu(true)}
+                style={[styles.thumb, styles.thumbFile, { borderColor: colors.primary, borderStyle: "dashed", backgroundColor: colors.primarySoft }]}
+              >
+                <Icon name="add" size={24} color={colors.primary} />
+                <Text variant="tiny" color={colors.primary}>
+                  Add more
+                </Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+        </View>
+      ) : null}
+            <View style={[styles.composer, { backgroundColor: colors.modal, paddingBottom: insets.bottom + space.sm }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Attach"
@@ -418,7 +504,7 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
             setDraft(value);
             setLocalTyping(Boolean(value.trim()));
           }}
-          placeholder="Message"
+          placeholder={queued.length ? "Add a note (optional)" : "Message"}
           placeholderTextColor={colors.textFaint}
           multiline
           maxLength={4000}
@@ -428,11 +514,11 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Send"
-          disabled={!draft.trim()}
-          onPress={() => send(draft)}
-          style={[styles.send, { backgroundColor: colors.primary, opacity: draft.trim() ? 1 : 0.55 }]}
+          disabled={queued.length ? sendingMedia || uploading : !draft.trim()}
+          onPress={() => (queued.length ? sendMedia() : send(draft))}
+          style={[styles.send, { backgroundColor: colors.primary, opacity: (queued.length ? !sendingMedia && !uploading : draft.trim()) ? 1 : 0.55 }]}
         >
-          <Icon name="send" size={18} color={colors.onPrimary} />
+          {sendingMedia ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <Icon name="send" size={18} color={colors.onPrimary} />}
         </Pressable>
       </View>
       <ActionSheet
@@ -465,17 +551,20 @@ export const ConversationScreen = ({ route, navigation }: RootScreenProps<"Conve
       <ActionSheet
         visible={attachMenu}
         onClose={() => setAttachMenu(false)}
-        title="Send"
+        title={queued.length ? "Add more" : "Attach"}
         actions={[
-          { key: "camera", icon: "camera-outline", label: "Take a photo", onPress: () => sendPhoto("camera") },
-          { key: "library", icon: "image-outline", label: "Photo from gallery", onPress: () => sendPhoto("library") },
-          { key: "file", icon: "document-attach-outline", label: "Document", hint: "PDF, Word, Excel or other file", onPress: () => sendPhoto("file") },
+          { key: "camera", icon: "camera-outline", label: "Take a photo", onPress: () => addMedia("camera") },
+          { key: "library", icon: "image-outline", label: "Photo from gallery", onPress: () => addMedia("library") },
+          { key: "file", icon: "document-attach-outline", label: "Document", hint: "PDF, Word, Excel or other file", onPress: () => addMedia("file") },
           { key: "property", icon: "business-outline", label: "Share a property", hint: "Sends a card from inventory", onPress: () => navigation.navigate("PickProperty", { chatId: id }) },
         ]}
       />
     </KeyboardAvoidingView>
   );
 };
+
+type QueuedMedia = { url: string; name: string; mimeType: string; size: number; localUri?: string };
+const MAX_MEDIA = 8;
 
 const TICKS: Record<Tick, { icon: IconName; label: string }> = {
   sending: { icon: "time-outline", label: "Sending" },
@@ -580,7 +669,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   list: { padding: space.md, gap: 4 },
   older: { paddingVertical: space.md },
-  empty: { padding: space.xxl, transform: [{ scaleY: -1 }] },
+  empty: { padding: space.xxl },
   day: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
   bubbleRow: { marginVertical: 3 },
   mineRow: { alignItems: "flex-end" },
@@ -603,6 +692,12 @@ const styles = StyleSheet.create({
   leadIcon: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   attach: { width: 42, height: 42, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   attachError: { paddingHorizontal: 16, paddingBottom: 4 },
+  tray: { paddingHorizontal: 12, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  trayRow: { gap: 8, paddingBottom: 2 },
+  thumb: { width: 84, height: 84, borderRadius: 12, borderWidth: 1, overflow: "hidden" },
+  thumbImage: { width: "100%", height: "100%" },
+  thumbFile: { alignItems: "center", justifyContent: "center", gap: 4, padding: 6 },
+  remove: { position: "absolute", top: 4, right: 4, flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.65)" },
   property: { borderRadius: radius.md, overflow: "hidden", width: 220 },
   propertyImage: { width: 220, height: 110 },
   propertyText: { padding: space.sm, gap: 2 },

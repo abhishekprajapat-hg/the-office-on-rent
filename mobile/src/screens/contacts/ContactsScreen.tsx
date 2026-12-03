@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import { errorMessage } from "../../api/client";
 import { deleteContact, getBlockedLeads, importContacts, listContacts, saveContact, type BlockedLead, type ContactImportResult, type ContactKind, type CrmContact } from "../../api/contacts";
 import { canDoPageAction } from "../../api/access";
@@ -27,7 +27,8 @@ export const ContactsScreen = () => {
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<(ContactImportResult & { fileName: string; kind: ContactKind }) | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [kind, setKind] = useState<ContactKind>("OWNER");
+  const startKind = (useRoute().params as { kind?: ContactKind } | undefined)?.kind;
+  const [kind, setKind] = useState<ContactKind>(startKind === "BROKER" ? "BROKER" : "OWNER");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<CrmContact | null>(null);

@@ -83,13 +83,13 @@ export const FilterDropdown = <T extends string>({ label, options, value, onChan
 
       <Modal transparent visible={open} animationType={reduceMotion ? "none" : "slide"} onRequestClose={() => setOpen(false)} statusBarTranslucent>
         <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={() => setOpen(false)} accessibilityLabel="Close">
-          <Pressable style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 16 }]}>
+          <Pressable style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: insets.bottom + 16 }]}>
             <Grabber />
             <Text variant="title" style={styles.sheetTitle}>
               {label}
             </Text>
             {searchable ? (
-              <View style={[styles.search, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+              <View style={[styles.search, { backgroundColor: colors.surfaceAlt, borderColor: colors.divider }]}>
                 <Icon name="search" size={16} color={colors.textFaint} />
                 <TextInput
                   value={query}
@@ -112,7 +112,7 @@ export const FilterDropdown = <T extends string>({ label, options, value, onChan
                     onPress={() => pick(option.key)}
                     style={({ pressed }) => [
                       styles.option,
-                      index > 0 && { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+                      index > 0 && { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth },
                       pressed && { backgroundColor: colors.surfaceAlt },
                     ]}
                   >
@@ -131,7 +131,7 @@ export const FilterDropdown = <T extends string>({ label, options, value, onChan
                         {option.count}
                       </Text>
                     ) : null}
-                    <Icon name={selected ? "checkmark-circle" : "ellipse-outline"} size={20} color={selected ? colors.primary : colors.border} />
+                    <Icon name={selected ? "checkmark-circle" : "ellipse-outline"} size={20} color={selected ? colors.primary : colors.textFaint} />
                   </Pressable>
                 );
               })}
