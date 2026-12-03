@@ -36,8 +36,8 @@ async function post(companyId, path, payload, { method = 'post', what = 'custome
     const reason = what === 'payroll' && [404, 409, 422].includes(status) ? remoteReason(error) : '';
     const message = reason ? `BillStack: ${reason}`
       : status === 401 || status === 403 ? 'BillStack rejected integration authentication'
-      : status === 409 ? `BillStack ${what === 'payroll' ? 'refused the salary sheet' : 'customer identity conflicts; review customer details'}`
-        : status === 400 || status === 422 ? `BillStack rejected ${what === 'payroll' ? 'the salary sheet' : 'customer data'}; correct the details before retrying`
+      : status === 409 ? `BillStack ${what === 'payroll' ? 'refused the salary sheet' : what === 'enterprise' ? 'refused the enterprise records' : 'customer identity conflicts; review customer details'}`
+        : status === 400 || status === 422 ? `BillStack rejected ${what === 'payroll' ? 'the salary sheet' : what === 'enterprise' ? 'the enterprise records' : 'customer data'}; correct the details before retrying`
           : retryable ? 'BillStack is unavailable; retry shortly' : 'BillStack rejected the request; review integration configuration';
     const failure = createHttpError(retryable ? 502 : 409, message);
     failure.retryable = retryable;
@@ -76,4 +76,25 @@ async function getPayrollRunStatus(companyId, runId, { payrollCompany = 'TOOR' }
   const data = body?.data || body || {};
   return { status: String(data.status || ''), paid: Number(data.paid || 0), duesPaid: Number(data.duesPaid || 0), locked: Boolean(data.locked) };
 }
-module.exports = { upsertCustomer, createInvoiceHandoff, parseCustomerResponse, sendPayrollRun, getPayrollRunStatus };
+// Enterprise offices (charges, deposits, costs, payments) into BillStack's Enterprise inbox, TOOR's
+// books (owner, 3 Dec 2026). One answer row per item, in order: { ref, ok, status, posted, error }.
+const answerRows = (body) => {
+  const data = body?.data || body || {};
+  const rows = Array.isArray(data) ? data : Array.isArray(data.results) ? data.results : Array.isArray(data.items) ? data.items : [];
+  return rows.map((row) => ({
+    ref: { type: String(row?.ref?.type || ''), id: String(row?.ref?.id || '') },
+    ok: row?.ok === true,
+    outcome: String(row?.outcome || ''),
+    status: String(row?.status || ''),
+    changedAfterPosting: Boolean(row?.changedAfterPosting),
+    posted: row?.posted ? { type: String(row.posted.type || ''), number: String(row.posted.number || '') } : null,
+    error: typeof row?.error === 'string' ? row.error.slice(0, 300) : '',
+  }));
+};
+async function sendEnterpriseItems(companyId, items) {
+  return answerRows(await post(companyId, '/api/integrations/enterprise/items', { items }, { what: 'enterprise' }));
+}
+async function enterpriseStatus(companyId, refs) {
+  return answerRows(await post(companyId, '/api/integrations/enterprise/status', { refs }, { what: 'enterprise' }));
+}
+module.exports = { upsertCustomer, createInvoiceHandoff, parseCustomerResponse, sendPayrollRun, getPayrollRunStatus, sendEnterpriseItems, enterpriseStatus };

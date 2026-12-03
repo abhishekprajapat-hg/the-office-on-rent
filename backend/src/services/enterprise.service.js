@@ -848,6 +848,8 @@ const recordTransaction = async ({ user, officeId, body }) => {
     tx.history.push({ ...by(user), change: `Allocated ${allocations.length} obligation(s) at payment entry` });
     await tx.save();
   }
+  // A payment to a landlord: their payment advice on WhatsApp (never throws).
+  if (tx.direction === "PAYABLE") require("./enterpriseWhatsApp.service").landlordPaymentAdvice({ companyId: user.companyId, tx: tx.toObject() }).catch(() => {});
   return F.transactionView(tx.toObject());
 };
 
@@ -1574,9 +1576,10 @@ const runReminders = async ({ companyId = null, today = new Date() } = {}) => {
           continue;
         }
         const users = [...new Set([...managers.map((u) => String(u._id)), office.assignedTo ? String(office.assignedTo) : ""].filter(Boolean))];
+        let reminder;
         try {
           // eslint-disable-next-line no-await-in-loop
-          await Reminder.create({
+          reminder = await Reminder.create({
             companyId: cid, officeId: office._id, officeName: officeDisplayName(office), key, type: alert.type, severity: alert.severity, message: alert.message,
             dueDate: alert.date || null, amount: alert.amount ?? null, notifiedUserIds: users, notifiedAt: new Date(),
           });
@@ -1588,6 +1591,8 @@ const runReminders = async ({ companyId = null, today = new Date() } = {}) => {
         const when = alert.date ? ` · ${new Date(alert.date).toLocaleDateString("en-IN")}` : "";
         const amount = alert.amount ? ` · Rs ${Number(alert.amount).toLocaleString("en-IN")}` : "";
         push.sendToUsers(users, { title: `${officeDisplayName(office)}: ${alert.message}`, body: `Enterprise Leasing${when}${amount}`, url: `/enterprise/offices/${office._id}`, tag: `enterprise-${office._id}-${alert.type}` }).catch(() => {});
+        // And on WhatsApp, to the member responsible (high alerts by default; never throws).
+        require("./enterpriseWhatsApp.service").alertTeam({ companyId: cid, office, reminder, managerIds: managers.map((u) => u._id) }).catch(() => {});
       }
     }
     // eslint-disable-next-line no-await-in-loop

@@ -7,7 +7,11 @@ const mongoose = require("mongoose");
 const customerMessageSchema = new mongoose.Schema(
   {
     companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true },
-    lead: { type: mongoose.Schema.Types.ObjectId, ref: "Lead", required: true },
+    // A lead's customer; or, with no lead, another record (an enterprise office alert to a team member,
+    // a payment advice to a landlord), named by refType / refId.
+    lead: { type: mongoose.Schema.Types.ObjectId, ref: "Lead", default: null },
+    refType: { type: String, default: "", trim: true },
+    refId: { type: String, default: "", trim: true },
     key: { type: String, required: true, trim: true },
     purpose: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },

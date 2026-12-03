@@ -1,13 +1,13 @@
 import React, { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  AlertTriangle, ArrowLeft, BarChart3, BellRing, Building2, FileText, Hammer, History, Landmark, LogOut, PiggyBank, Plus, ReceiptText, Scale, ShieldCheck, Upload, Users, Wallet, Zap,
+  AlertTriangle, ArrowLeft, BarChart3, BellRing, BookOpenCheck, Building2, FileText, Hammer, History, Landmark, LogOut, PiggyBank, Plus, ReceiptText, Scale, ShieldCheck, Upload, Users, Wallet, Zap,
 } from "lucide-react";
 import { toErrorMessage } from "../../utils/errorMessage";
 import { usePermissions } from "../../context/usePermissions";
 import { uploadFile } from "../../services/uploadService";
 import {
-  getEnterpriseReport, getOffice, recordNotice, recoverFromTenant, reviewEnterpriseDocument, updateLedgerEntry, updateOffice, uploadEnterpriseDocument,
+  getEnterpriseReport, getOffice, getOfficeBooks, recordNotice, syncEnterpriseBooks, recoverFromTenant, reviewEnterpriseDocument, updateLedgerEntry, updateOffice, uploadEnterpriseDocument,
 } from "../../services/enterpriseService";
 import { FNT, MUT, field } from "../inventory/components/contactGlassTokens";
 import { Btn, ErrorLine, Input, Panel, Select, Stat, Table, Tag } from "../database/dbUi";
@@ -26,7 +26,7 @@ import { fmtDate, isoDate, money, options, titleCase, useLoader } from "../datab
 const TABS = [
   ["overview", "Overview", Building2], ["owner", "Owner lease", Landmark], ["tenant", "Tenant", Users], ["payable", "Pay landlord", Wallet],
   ["receivable", "Collect from tenant", ReceiptText], ["deposits", "Deposits", PiggyBank], ["fitout", "Fit-out", Hammer], ["costs", "Electricity, registration & tax", Zap],
-  ["statement", "Statement", BarChart3], ["documents", "Documents", FileText],
+  ["statement", "Statement", BarChart3], ["documents", "Documents", FileText], ["books", "In the books", BookOpenCheck],
 ];
 const OB_TONE = { PAID: "ok", PARTIALLY_PAID: "info", OVERDUE: "bad", DUE: "warn", UPCOMING: "mute", DISPUTED: "vio", WAIVED_ADJUSTED: "mute" };
 const DOC_TONE = { PENDING: "mute", UPLOADED: "info", UNDER_REVIEW: "warn", VERIFIED: "ok", REJECTED: "bad", NOT_APPLICABLE: "mute" };
@@ -220,6 +220,7 @@ const EnterpriseOfficePage = () => {
 
       {tab === "costs" ? <CostsTab office={office} ledger={ledger} taxSummary={taxSummary} canManage={canManage} canDownload={canDownload} setDialog={setDialog} reload={load} setError={setError} /> : null}
       {tab === "statement" ? <StatementTab officeId={office._id} /> : null}
+      {tab === "books" ? <BooksTab officeId={office._id} canManage={canManage} /> : null}
 
       {tab === "documents" ? (
         <div className="flex flex-col gap-4">
@@ -593,6 +594,30 @@ const StatementTab = ({ officeId }) => {
     <ErrorLine message={error} />
     {st ? <><div className="text-[12.5px]" style={MUT}>{st.from ? `${fmtDate(st.from)} – ${fmtDate(st.to)}` : "All time"}</div><StatementView st={st} /></> : <div className="text-[13px]" style={FNT}>Loading…</div>}
   </div>;
+};
+
+/* Where each charge, deposit, cost and payment of this office stands in BillStack (TOOR's books). */
+const KIND_LABEL = { TENANT_CHARGE: "Tenant charge", LANDLORD_CHARGE: "Landlord charge", DEPOSIT: "Deposit", OFFICE_COST: "Office cost", TENANT_PAYMENT: "Tenant payment", LANDLORD_PAYMENT: "Landlord payment" };
+const BooksTab = ({ officeId, canManage }) => {
+  const { data, error, setError, reload } = useLoader(() => getOfficeBooks(officeId), [officeId]);
+  const [busy, setBusy] = useState(false);
+  const sendNow = async () => {
+    setBusy(true);
+    try { await syncEnterpriseBooks(); reload(); } catch (e) { setError(toErrorMessage(e)); } finally { setBusy(false); }
+  };
+  if (!data) return <div className="text-[13px]" style={FNT}>{error || "Loading…"}</div>;
+  if (!data.enabled) return <Panel title="In the books"><div className="text-[13px]" style={MUT}>BillStack is not linked to this CRM, so nothing is sent to the books.</div></Panel>;
+  const tone = (r) => (r.changedAfterPosting ? "warn" : r.books.startsWith("Waiting") || r.books === "Queued" ? "mute" : r.sync === "FAILED" ? "bad" : r.books.startsWith("Skipped") ? "mute" : "ok");
+  return <Panel title="In the books (BillStack)" icon={BookOpenCheck} action={canManage ? <Btn onClick={sendNow} disabled={busy}>{busy ? "Sending…" : "Send now"}</Btn> : null}>
+    <ErrorLine message={error} />
+    <div className="pb-2 text-[12.5px]" style={MUT}>Charges due within a week, deposits, costs and payments go to BillStack every 10 minutes. The accountant posts them there; the invoice or bill number shows here.</div>
+    <Table rowKey={(r) => `${r.refType}:${r.refId}`} rows={data.rows} empty="Nothing sent yet" columns={[
+      { key: "label", label: "Record", render: (r) => <span>{r.label}{r.cancelled ? <span style={FNT}> (cancelled)</span> : null}</span> },
+      { key: "kind", label: "Type", render: (r) => KIND_LABEL[r.kind] || r.kind },
+      { key: "amount", label: "Amount", right: true, render: (r) => money(r.amount) },
+      { key: "books", label: "In the books", render: (r) => <span className="inline-flex flex-wrap items-center gap-1.5"><Tag tone={tone(r)}>{r.books}</Tag>{r.changedAfterPosting ? <Tag tone="warn">Changed after posting</Tag> : null}{r.sync === "FAILED" && r.lastError ? <span className="text-[12px]" style={FNT}>{r.lastError}</span> : null}</span> },
+    ]} />
+  </Panel>;
 };
 
 const OfficeEdit = ({ office, meta, onClose, onSaved }) => {

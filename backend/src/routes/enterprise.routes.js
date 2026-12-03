@@ -72,6 +72,24 @@ router.patch("/offices/:id", writeLimiter, send(async (req) => {
   return { office };
 }));
 
+/* ---- BillStack (the books): where each charge, deposit, cost and payment of the office stands ---- */
+router.get("/offices/:id/books", send(async (req) => {
+  const office = await require("../models/EnterpriseOffice").findOne({ _id: req.params.id, companyId: req.user.companyId }).select("_id").lean().catch(() => null);
+  if (!office) throw new ent.EnterpriseError(404, "Enterprise office not found");
+  const { isBillstackEnabled } = require("../config/billstack");
+  const enabled = isBillstackEnabled(req.user.companyId);
+  return { enabled, rows: enabled ? await require("../services/enterpriseBillstack.service").officeBooks({ companyId: req.user.companyId, officeId: office._id }) : [] };
+}));
+// Send to BillStack now (it also runs on its own every 10 minutes).
+router.post("/books/sync", writeLimiter, send(async (req) => {
+  if (!E.ENTERPRISE_ROLES.includes(String(req.user.role).toUpperCase())) throw new ent.EnterpriseError(403, "Only Admin or Manager can send to BillStack");
+  const { configuredCompany } = require("../config/billstack");
+  if (String(configuredCompany() || "") !== String(req.user.companyId)) throw new ent.EnterpriseError(409, "BillStack is not set up for this company");
+  const result = await require("../services/enterpriseBillstack.service").runSync();
+  await audit(req, "ENTERPRISE_BILLSTACK_SYNC", "EnterpriseOffice", null, { sent: result.sent || 0, failed: result.failed || 0 });
+  return result;
+}));
+
 /* ---- Enterprise owner directory (independent from CRM Owner Database) ---- */
 router.get("/owners", send(async (req) => ({ owners: await require("../models/EnterpriseOwner").find({ companyId: req.user.companyId }).sort({ name: 1 }).lean() })));
 router.post("/owners", writeLimiter, send(async (req) => {

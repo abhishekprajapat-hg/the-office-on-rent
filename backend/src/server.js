@@ -303,6 +303,8 @@ const bootstrap = async () => {
   require('./services/billstackSync.service').startWorker();
   // WhatsApp messages to customers, handed to the company's WhatsApp app (retried while it is down).
   require('./services/customerMessages.service').startWorker();
+  // Enterprise offices -> BillStack's Enterprise inbox (owner, 3 Dec 2026); off with ENTERPRISE_BILLSTACK_SYNC=false.
+  require('./services/enterpriseBillstack.service').startWorker();
   startAttendanceAutoCheckoutSweep();
   startAttendanceViolationSweep();
   startEnterpriseReminderSweep();

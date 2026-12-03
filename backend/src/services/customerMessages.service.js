@@ -21,6 +21,8 @@ const MIN_LEAD_MS = 5 * 60 * 1000;
 
 const PURPOSE_LABELS = {
   enquiry_received: "enquiry acknowledgement",
+  enterprise_alert: "enterprise office alert",
+  landlord_payment_advice: "landlord payment advice",
   visit_confirmed: "site visit confirmation",
   visit_reminder: "site visit reminder",
   follow_up: "follow-up",
@@ -62,7 +64,7 @@ const deskPost = async (path, payload) => {
   }
 };
 
-const activity = (leadId, action, performedBy = null) => LeadActivity.create({ lead: leadId, action: String(action).slice(0, 500), performedBy }).catch(() => null);
+const activity = (leadId, action, performedBy = null) => (leadId ? LeadActivity.create({ lead: leadId, action: String(action).slice(0, 500), performedBy }).catch(() => null) : Promise.resolve(null));
 
 /** Hands one message to the WhatsApp app (if it is due and nobody else holds it). */
 const processOne = async (id) => {
@@ -81,7 +83,7 @@ const processOne = async (id) => {
       variables: row.variables || {},
       ...(row.sendAt ? { sendAt: row.sendAt.toISOString() } : {}),
       ...(row.consent?.given ? { consent: { given: true, at: (row.consent.at || row.createdAt).toISOString(), source: row.consent.source || "" } } : {}),
-      ref: { type: "lead", id: String(row.lead) },
+      ref: row.lead ? { type: "lead", id: String(row.lead) } : { type: String(row.refType || "").slice(0, 40), id: String(row.refId || "").slice(0, 60) },
     });
     const data = answer?.data || {};
     const status = STATUS_ORDER.includes(data.status) || ["failed", "cancelled", "skipped"].includes(data.status) ? data.status : "queued";
@@ -150,6 +152,30 @@ const queueMessage = async ({ lead, purpose, key, variables = {}, sendAt = null,
   }
   await processOne(row._id);
   return CustomerMessage.findById(row._id);
+};
+
+/**
+ * A message that belongs to no lead (an enterprise alert to a team member, a payment advice to a
+ * landlord). Same queue, same retries; `consent` is what the CRM knows, and the WhatsApp app checks
+ * it again (it skips a number that has not agreed). Answers the row, or null when not sendable.
+ */
+const queueDeskMessage = async ({ companyId, phone, purpose, key, variables = {}, consent = null, refType = "", refId = "", requestedBy = null, now = new Date() }) => {
+  if (!isConfigured()) return null;
+  const to = toWaId(phone);
+  if (!to || !companyId || !key) return null;
+  let row;
+  try {
+    row = await CustomerMessage.create({
+      companyId, lead: null, refType, refId: String(refId || ""), key, purpose, phone: to, variables,
+      consent: consent?.given ? { given: true, at: consent.at || now, source: consent.source || "" } : { given: false },
+      requestedBy, nextTryAt: now,
+    });
+  } catch (error) {
+    if (error?.code === 11000) return CustomerMessage.findOne({ companyId, key });
+    throw error;
+  }
+  kick(row._id);
+  return row;
 };
 
 /** Stops messages that have not gone yet (keys starting with `keyPrefix`). Answers how many. */
@@ -278,6 +304,7 @@ module.exports = {
   dashboardUrl,
   deskPost,
   queueMessage,
+  queueDeskMessage,
   cancelMessages,
   applyStatus,
   processOne,
