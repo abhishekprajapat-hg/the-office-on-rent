@@ -21,3 +21,10 @@ export const isServerDownStatus = (status?: number) => status === 502 || status 
 /* A request still waiting after this long marks the line slow; one back faster than FAST_MS clears it. */
 export const SLOW_MS = 7000;
 export const FAST_MS = 3000;
+
+/* Seconds until the server's rate-limit window resets (RateLimit "reset=" or Retry-After), kept between 5 and 60. */
+export const resetSecondsFrom = (header: unknown, retryAfter: unknown) => {
+  const fromHeader = Number(String(header || "").match(/reset=(\d+)/)?.[1]);
+  const seconds = Number.isFinite(fromHeader) && fromHeader > 0 ? fromHeader : Number(retryAfter) || 30;
+  return Math.min(60, Math.max(5, seconds));
+};

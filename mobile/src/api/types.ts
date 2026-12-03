@@ -59,6 +59,8 @@ export type Lead = {
   assignedManager?: PersonRef;
   assignedFieldExecutive?: PersonRef;
   createdBy?: PersonRef;
+  /** When the lead actually came in (typed in Add Lead); empty means createdAt. */
+  leadAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };

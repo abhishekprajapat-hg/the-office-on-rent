@@ -5,6 +5,7 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { api, errorMessage } from "../api/client";
+import { session } from "../api/session";
 import { pushProblem, type PushStatus } from "../lib/pushStatus";
 
 const EXPO_TOKEN_KEY = "expo_push_token";
@@ -34,8 +35,16 @@ export const usePushStatus = () => useSyncExternalStore(subscribe, () => status,
  * and task updates reach it while the app is closed. The server keys the row
  * on the token, so a phone that changes hands moves to the new user.
  */
-export const registerForPush = async () => {
+let pendingRegistration: Promise<string | null> | null = null;
+let registered: { owner: string; token: string; at: number } | null = null;
+
+const performRegistration = async (tokenHint?: string, force = false) => {
   if (Platform.OS === "web") return null;
+  const ownerUser = await session.getUser();
+  const owner = String(ownerUser?.id || ownerUser?._id || "");
+  if (!force && registered?.owner === owner && Date.now() - registered.at < 5 * 60_000 && (!tokenHint || tokenHint === registered.token)) {
+    return registered.token;
+  }
   if (!Device.isDevice) {
     setStatus({ state: "unsupported", detail: "Push notifications need a real phone, not an emulator." });
     return null;
@@ -64,7 +73,7 @@ export const registerForPush = async () => {
     }
     let token: string;
     if (Platform.OS === "android") {
-      token = String((await Notifications.getDevicePushTokenAsync()).data);
+      token = tokenHint || String((await Notifications.getDevicePushTokenAsync()).data);
       await api.post("/push/subscribe", { kind: "FCM", token });
       await AsyncStorage.setItem(FCM_TOKEN_KEY, token);
       // Clean up the old Expo subscription after the new native token is saved.
@@ -78,6 +87,7 @@ export const registerForPush = async () => {
       await api.post("/push/subscribe", { kind: "EXPO", token });
       await AsyncStorage.setItem(EXPO_TOKEN_KEY, token);
     }
+    registered = { owner, token, at: Date.now() };
     setStatus({ state: "registered" });
     return token;
   } catch (err) {
@@ -87,8 +97,16 @@ export const registerForPush = async () => {
   }
 };
 
+/* A token change, app start and a manual retry can arrive together. Share one registration. */
+export const registerForPush = (tokenHint?: string, force = false): Promise<string | null> => {
+  if (pendingRegistration) return pendingRegistration;
+  pendingRegistration = performRegistration(tokenHint, force).finally(() => { pendingRegistration = null; });
+  return pendingRegistration;
+};
+
 /* On sign-out, stop delivering this user's notifications to this phone. */
 export const unregisterPush = async () => {
+  registered = null;
   setStatus({ state: "off" });
   for (const key of [FCM_TOKEN_KEY, EXPO_TOKEN_KEY]) {
     const token = await AsyncStorage.getItem(key);

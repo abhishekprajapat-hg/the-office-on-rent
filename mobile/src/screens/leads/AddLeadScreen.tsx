@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { BrokerPhoneHint } from "../../components/BrokerPhoneHint";
+import { DateTimeField } from "../../components/DateTimeField";
 import { useTheme } from "../../theme/ThemeProvider";
 import { PickerSheet } from "../../ui/PickerSheet";
 import { errorMessage } from "../../api/client";
@@ -31,6 +32,8 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
   const [form, setForm] = useState({ name: "", phone: "", email: "", city: "", company: "", projectInterested: "" });
   const [sourceChannel, setSourceChannel] = useState("");
   const [temperature, setTemperature] = useState("WARM");
+  // When the lead came in (same as the web's "Lead time"); empty = just now.
+  const [leadAt, setLeadAt] = useState<Date | null>(null);
   const [pickingSource, setPickingSource] = useState(false);
   const { colors } = useTheme();
   const [touched, setTouched] = useState(false);
@@ -48,6 +51,10 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
   const save = async () => {
     setTouched(true);
     if (Object.keys(errors).length) return;
+    if (leadAt && leadAt.getTime() > Date.now() + 5 * 60 * 1000) {
+      setError("Lead time can't be in the future");
+      return;
+    }
     setSaving(true);
     setError(null);
     setExisting(null);
@@ -61,6 +68,7 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
         projectInterested: form.projectInterested.trim() || undefined,
         sourceChannel: sourceChannel || undefined,
         temperature,
+        leadAt: leadAt ? leadAt.toISOString() : undefined,
       });
       if (!lead?._id) return navigation.goBack();
       navigation.replace("Success", {
@@ -153,6 +161,12 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
           />
         </View>
         <Field ref={cityRef} label="City / locality" icon="location-outline" value={form.city} onChangeText={set("city")} placeholder="e.g. Sector 62, Noida" />
+        <View style={styles.group}>
+          <DateTimeField label="Lead time" icon="time-outline" value={leadAt} onChange={setLeadAt} clearable />
+          <Text variant="tiny" color="faint">
+            When did this lead come? Leave empty if it came just now.
+          </Text>
+        </View>
         <View style={styles.group}>
           <Text variant="smallStrong" color="muted" style={styles.label}>
             Source

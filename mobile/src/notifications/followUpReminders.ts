@@ -35,9 +35,11 @@ Notifications.setNotificationHandler({
  */
 export const syncFollowUpReminders = async () => {
   if (Platform.OS === "web") return;
+  // Only checks: the prompt itself is shown once, by push registration. Asking
+  // here sent the app to the background and back, which re-ran this sync and
+  // asked again - a loop of requests.
   const permission = await Notifications.getPermissionsAsync();
-  const granted = permission.granted || (permission.canAskAgain && (await Notifications.requestPermissionsAsync()).granted);
-  if (!granted) return;
+  if (!permission.granted) return;
 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("followups", {

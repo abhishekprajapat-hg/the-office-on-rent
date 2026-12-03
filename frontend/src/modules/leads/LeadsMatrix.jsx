@@ -138,6 +138,7 @@ const LEAD_LIST_FIELDS = [
   "brokerContactId",
   "firstTouchAt",
   "touchMinutes",
+  "leadAt",
   "createdAt",
   "updatedAt",
 ].join(",");
@@ -213,6 +214,7 @@ const defaultFormData = {
   sourceChannel: "",
   leadStatus: "NEW",
   leadStatusDate: "",
+  leadAt: "",
   referredBroker: null,
   requirementsInventoryType: "",
   requirementsCoworking: {},
@@ -3470,7 +3472,10 @@ const LeadsMatrix = () => {
       applyCoworkingLeadFields(payload, formData);
       // Starting status chosen in the Add Lead form; the backend checks it.
       payload.status = String(formData.leadStatus || "NEW").toUpperCase();
-      if (formData.leadStatusDate) payload.nextFollowUp = formData.leadStatusDate;
+      // Only a site visit needs a date when the lead is added.
+      if (payload.status === "SITE_VISIT_SCHEDULED" && formData.leadStatusDate) payload.nextFollowUp = formData.leadStatusDate;
+      // When the lead actually came in; empty means "now".
+      if (formData.leadAt) payload.leadAt = formData.leadAt;
 
       const created = await createLead(payload);
 

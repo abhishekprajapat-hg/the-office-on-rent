@@ -2623,6 +2623,13 @@ const LeadDetailsRebuiltContent = ({
   const leadPhoneLabel = String(phoneDraft || selectedLead?.phone || "").trim();
   const leadEmailLabel = String(emailDraft || selectedLead?.email || "").trim();
   const leadProjectLabel = String(projectInterestedDraft || selectedLead?.projectInterested || "").trim();
+  // When the lead came in: the time typed in Add Lead, else when it was added.
+  const leadTimeLabel = (() => {
+    const date = new Date(selectedLead?.leadAt || selectedLead?.createdAt || "");
+    return Number.isNaN(date.getTime())
+      ? ""
+      : date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  })();
 
   const savedFollowUpValue = toDateTimeInputValue(selectedLead?.nextFollowUp);
   const savedSiteLat = selectedLead?.siteLocation?.lat ?? selectedLeadSiteLat;
@@ -3123,6 +3130,7 @@ const LeadDetailsRebuiltContent = ({
           <span>{leadPhoneLabel || "Not provided"}</span>
           {selectedLeadDialerHref ? <a href={selectedLeadDialerHref} aria-label="Call lead" onClick={() => logCrmTouch("CALL")}><Phone size={20} /></a> : null}
         </div>
+        {leadTimeLabel ? <div className={`lead-details-mobile-contact ${mutedText}`}><span>Lead time: <strong>{leadTimeLabel}</strong></span></div> : null}
 
         <div className="lead-details-mobile-selects">
           <div className="lead-details-mobile-status">
@@ -3251,6 +3259,12 @@ const LeadDetailsRebuiltContent = ({
                     <>
                       <span className={isDark ? "text-slate-700" : "text-slate-300"}>|</span>
                       <span className="truncate">{leadProjectLabel}</span>
+                    </>
+                  ) : null}
+                  {leadTimeLabel ? (
+                    <>
+                      <span className={isDark ? "text-slate-700" : "text-slate-300"}>|</span>
+                      <span className="whitespace-nowrap">Lead time: {leadTimeLabel}</span>
                     </>
                   ) : null}
                   <BrokerPhoneHint phone={phoneDraft} />

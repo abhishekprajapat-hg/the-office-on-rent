@@ -1,6 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { AppState } from "react-native";
-import { FAST_MS, SLOW_MS, isServerDownStatus, type ConnectionState } from "../lib/connection";
+import { FAST_MS, SLOW_MS, isServerDownStatus, resetSecondsFrom, type ConnectionState } from "../lib/connection";
 import { session } from "./session";
 
 const DEFAULT_API_BASE_URL = "https://crm.theofficeonrent.com/api";
@@ -105,7 +105,16 @@ export const setUnauthorizedHandler = (handler: null | (() => void)) => {
   onUnauthorized = handler;
 };
 
+/*
+ * After a 429 the server's per-user budget is spent until its window resets,
+ * and every refused request still counts against it. Until then the app holds
+ * its own requests back instead of retrying, so the block ends on time.
+ */
+let busyUntil = 0;
+const BUSY_MESSAGE = (seconds: number) => `The server got too many requests from your account. Trying again in ${seconds} s.`;
+
 api.interceptors.request.use(async (config) => {
+  if (Date.now() < busyUntil) throw new Error(BUSY_MESSAGE(Math.ceil((busyUntil - Date.now()) / 1000)));
   const timed = config as typeof config & Timed;
   timed._startedAt = Date.now();
   if (timed._slowTimer) clearTimeout(timed._slowTimer);
@@ -139,13 +148,17 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const config = (error.config || {}) as RetryConfig & Timed;
     finished(config);
+    if (error.response?.status === 429) {
+      const headers = error.response.headers as Record<string, unknown>;
+      busyUntil = Date.now() + resetSecondsFrom(headers?.ratelimit, headers?.["retry-after"]) * 1000;
+    }
     if (error.response) setConnection({ online: true, serverDown: isServerDownStatus(error.response.status) });
     else if (error.code === "ECONNABORTED") setConnection({ slow: true });
     else if (config._netRetry) setOnline(false);
 
     // One quiet retry for reads that died on the network (tunnel, lift, signal
     // handover). Writes are never retried: they may already have landed.
-    if (!error.response && config.method === "get" && !config._netRetry) {
+    if (!error.response && error.code !== "ECONNABORTED" && config.method === "get" && !config._netRetry) {
       config._netRetry = true;
       await new Promise((resolve) => setTimeout(resolve, 800));
       return api(config);

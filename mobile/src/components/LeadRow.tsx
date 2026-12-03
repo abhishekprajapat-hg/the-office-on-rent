@@ -14,6 +14,7 @@ export const LeadRow = ({ lead, onPress }: { lead: Lead; onPress: () => void }) 
   const temperature = TEMPERATURE[leadTemperature(lead)];
   const owner = lead.assignedExecutive?.name || lead.assignedTo?.name;
   const overdue = isOverdue(lead.nextFollowUp);
+  const leadTime = lead.leadAt || lead.createdAt;
   const subtitle = [lead.company && !lead.projectInterested ? lead.company : null, lead.projectInterested, lead.city].filter(Boolean).join(" · ") || lead.phone;
 
   return (
@@ -29,6 +30,11 @@ export const LeadRow = ({ lead, onPress }: { lead: Lead; onPress: () => void }) 
         <Text variant="small" color="muted" numberOfLines={1} style={styles.sub}>
           {subtitle}
         </Text>
+        {leadTime ? (
+          <Text variant="tiny" color="faint" numberOfLines={1}>
+            Lead: {formatWhen(leadTime)}
+          </Text>
+        ) : null}
         <View style={styles.metaRow}>
           <Badge label={status.label} tone={status.tone} />
           {lead.nextFollowUp ? (

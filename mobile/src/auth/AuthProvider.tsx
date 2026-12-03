@@ -45,7 +45,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setAccessLoading(true);
     try {
       const next = await getMyAccess();
-      if (request === accessRequest.current) setAccess(next);
+      // Same permissions: keep the same object, so screens that load by access don't all reload.
+      if (request === accessRequest.current) setAccess((current) => (current && JSON.stringify(current) === JSON.stringify(next) ? current : next));
     } catch {
       // Keep what we had (offline, a slow line); a first load simply stays empty.
     } finally {
@@ -96,8 +97,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     if (!user) return;
+    // At most once a minute: the app flickers to the background and back on every dialog.
+    let last = Date.now();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refreshAccess();
+      if (state !== "active" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      refreshAccess();
     });
     return () => subscription.remove();
   }, [user?.id, refreshAccess]);

@@ -231,6 +231,13 @@ const leadSchema = new mongoose.Schema(
      * here with who made it. Reassignment never resets either.
      */
     firstTouchAt: { type: Date, default: null, index: true },
+    /*
+     * When the enquiry actually came in, as the person adding it says (Dec
+     * 2026). A lead is often typed in hours or days after the call or walk-in;
+     * createdAt stays the moment it reached the CRM (touch time and Meta
+     * reconciliation count from that). Empty means "when it was added".
+     */
+    leadAt: { type: Date, default: null, set: (value) => (value ? parseZonedDateInput(value) : null) },
     firstTouchBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     firstTouchChannel: { type: String, enum: ["CALL", "WHATSAPP", "SMS", "EMAIL", "OTHER", ""], default: "" },
     // MANUAL = logged by hand; CRM_ACTION = the call/WhatsApp button in the

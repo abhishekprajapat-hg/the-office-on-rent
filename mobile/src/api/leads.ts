@@ -17,6 +17,7 @@ const LIST_FIELDS = [
   "nextFollowUp",
   "assignedTo",
   "assignedExecutive",
+  "leadAt",
   "createdAt",
   "updatedAt",
 ].join(",");
@@ -94,6 +95,8 @@ export type NewLead = {
   projectInterested?: string;
   sourceChannel?: string;
   temperature?: string;
+  /** When the lead actually came in; left out means "now". */
+  leadAt?: string;
 };
 
 export const createLead = async (payload: NewLead) => {

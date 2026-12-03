@@ -49,13 +49,13 @@ export const AppLock = ({ children }: { children: React.ReactNode }) => {
     return () => sub.remove();
   }, [attempt]);
 
-  if (!active || !locked) return <>{children}</>;
-
-  // The lock covers the app rather than replacing it, so the screen underneath
-  // (a chat with a photo half sent, a form) is still there after unlocking.
+  // The lock covers the app rather than replacing it, and the tree is the same
+  // locked or not, so the screen underneath (a chat with a photo half sent, a
+  // form) is still there after unlocking - nothing remounts or reloads.
   return (
     <View style={styles.root}>
       {children}
+      {active && locked ? (
       <View style={[StyleSheet.absoluteFill, styles.cover, { backgroundColor: colors.wallBase }]}>
       <BrandLogo height={44} style={styles.logo} />
       <Text variant="title" align="center">
@@ -67,6 +67,7 @@ export const AppLock = ({ children }: { children: React.ReactNode }) => {
       <Button label={`Unlock with ${label}`} icon="finger-print" onPress={attempt} style={styles.button} />
       <Button label="Sign out" variant="ghost" onPress={() => signOut()} />
       </View>
+      ) : null}
     </View>
   );
 };

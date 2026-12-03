@@ -161,6 +161,7 @@ const LEAD_SELECTABLE_FIELDS = [
   "brokerContactId",
   "referredByBrokerId",
   "firstTouchAt",
+  "leadAt",
   "firstTouchBy",
   "firstTouchChannel",
   "firstTouchSource",
@@ -2317,6 +2318,7 @@ exports.createLead = async (req, res) => {
       requirements: rawRequirements,
       status: rawStatus,
       nextFollowUp: rawNextFollowUp,
+      leadAt: rawLeadAt,
     } = req.body;
 
     const companyId = toObjectIdString(req.user?.companyId);
@@ -2343,6 +2345,18 @@ exports.createLead = async (req, res) => {
     }
     if (createStatus === "SITE_VISIT_SCHEDULED" && !createNextFollowUp) {
       return res.status(400).json({ message: "Give the site visit date and time" });
+    }
+    // When the lead actually came in; it can't be in the future.
+    const leadAtText = String(rawLeadAt ?? "").trim();
+    let createLeadAt = null;
+    if (leadAtText) {
+      createLeadAt = parseZonedDateInput(leadAtText);
+      if (!createLeadAt || Number.isNaN(new Date(createLeadAt).getTime())) {
+        return res.status(400).json({ message: "Lead time must be a valid date and time" });
+      }
+      if (new Date(createLeadAt).getTime() > Date.now() + 5 * 60 * 1000) {
+        return res.status(400).json({ message: "Lead time can't be in the future" });
+      }
     }
 
     const contactError = validateLeadContact({ name, phone, email });
@@ -2458,6 +2472,7 @@ exports.createLead = async (req, res) => {
         : "",
       hotClient: String(rawTemperature || "").toUpperCase() === "HOT",
       followUpPurpose: String(rawFollowUpPurpose || "").trim().slice(0, 200),
+      leadAt: createLeadAt,
       // Starting status and next follow-up / visit date from the Add Lead form.
       status: createStatus,
       createdBy: req.user._id,

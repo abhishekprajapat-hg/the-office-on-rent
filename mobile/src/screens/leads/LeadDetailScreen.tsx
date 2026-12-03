@@ -7,7 +7,7 @@ import { listTasks } from "../../api/tasks";
 import { useAuth, useUser } from "../../auth/AuthProvider";
 import { canOpenPage } from "../../api/access";
 import { openLeadRoom } from "../../api/chat";
-import { dialable, isOverdue, whatsappNumber } from "../../lib/format";
+import { dialable, formatWhen, isOverdue, whatsappNumber } from "../../lib/format";
 import { leadTemperature, statusMeta, TEMPERATURE } from "../../lib/leadStatus";
 import { isManagement } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
@@ -147,6 +147,11 @@ export const LeadDetailScreen = ({ route, navigation }: RootScreenProps<"LeadDet
               <Text variant="mono" color="muted" style={styles.phone}>
                 {lead.phone}
               </Text>
+              {lead.leadAt || lead.createdAt ? (
+                <Text variant="small" color="muted" style={styles.phone}>
+                  Lead time: {formatWhen(lead.leadAt || lead.createdAt)}
+                </Text>
+              ) : null}
             </View>
           </View>
           <View style={styles.badges}>

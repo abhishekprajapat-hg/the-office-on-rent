@@ -59,7 +59,7 @@ export const SettingsScreen = () => {
                 pushStatus.state === "error" || pushStatus.state === "denied" || pushStatus.state === "idle"
                   ? () => {
                       setNote(null);
-                      registerForPush()
+                      registerForPush(undefined, true)
                         .then((token) => token && setNote("This phone is set up for notifications."))
                         .catch(() => {});
                     }

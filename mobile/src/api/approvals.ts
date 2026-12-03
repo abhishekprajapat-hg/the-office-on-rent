@@ -26,25 +26,35 @@ export type ApprovalItem = {
 };
 
 const upper = (value: unknown) => String(value || "").toUpperCase();
-const settle = <T,>(promise: Promise<T>, fallback: T) => promise.catch(() => fallback);
+const QUEUE_TIMEOUT_MS = 12000;
 
 const PAYMENT_MODE: Record<string, string> = { UPI: "UPI", CASH: "Cash", CHECK: "Cheque", NET_BANKING_NEFTRTGSIMPS: "Bank transfer" };
 const rupees = (value: unknown) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
 
 type AnyRecord = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export const loadApprovals = async (): Promise<ApprovalItem[]> => {
+const fetchApprovals = async (): Promise<ApprovalItem[]> => {
   const month = new Date().toISOString().slice(0, 7);
+  const failures: unknown[] = [];
+  const settle = <T,>(promise: Promise<T>, fallback: T) => promise.catch((error) => {
+    // Some queues are intentionally unavailable for a role. A network or
+    // rate-limit failure is different: showing an incomplete inbox as empty
+    // would hide approvals that still need a decision.
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status !== 403 && status !== 404) failures.push(error);
+    return fallback;
+  });
   const [payments, leaves, deletes, inventory, statuses, users, violations] = await Promise.all([
-    settle(api.get("/leads/payment-requests", { params: { approvalStatus: "ALL" } }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
-    settle(api.get("/attendance/leave-requests/admin").then((r) => (r.data?.leaveRequests || []) as AnyRecord[]), []),
-    settle(api.get("/delete-requests", { params: { status: "ALL" } }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
-    settle(api.get("/inventory-request/pending").then((r) => (r.data?.requests || []) as AnyRecord[]), []),
-    settle(api.get("/leads/status-requests/pending").then((r) => (r.data?.requests || []) as AnyRecord[]), []),
-    settle(api.get("/users/delete-requests/admin").then((r) => (r.data?.requests || []) as AnyRecord[]), []),
+    settle(api.get("/leads/payment-requests", { params: { approvalStatus: "ALL" }, timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
+    settle(api.get("/attendance/leave-requests/admin", { timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.leaveRequests || []) as AnyRecord[]), []),
+    settle(api.get("/delete-requests", { params: { status: "ALL" }, timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
+    settle(api.get("/inventory-request/pending", { timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
+    settle(api.get("/leads/status-requests/pending", { timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
+    settle(api.get("/users/delete-requests/admin", { timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.requests || []) as AnyRecord[]), []),
     // Attendance marks nobody has reviewed yet: excuse them or record a warning.
-    settle(api.get("/attendance/violations", { params: { month } }).then((r) => (r.data?.violations || []) as AnyRecord[]), []),
+    settle(api.get("/attendance/violations", { params: { month }, timeout: QUEUE_TIMEOUT_MS }).then((r) => (r.data?.violations || []) as AnyRecord[]), []),
   ]);
+  if (failures.length) throw failures[0];
 
   const items: ApprovalItem[] = [
     ...payments.map((lead): ApprovalItem => {
@@ -144,6 +154,13 @@ export const loadApprovals = async (): Promise<ApprovalItem[]> => {
     if (pa !== pb) return pa - pb;
     return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
   });
+};
+
+let pendingApprovals: Promise<ApprovalItem[]> | null = null;
+export const loadApprovals = (): Promise<ApprovalItem[]> => {
+  if (pendingApprovals) return pendingApprovals;
+  pendingApprovals = fetchApprovals().finally(() => { pendingApprovals = null; });
+  return pendingApprovals;
 };
 
 /* Approve or reject one item through the endpoint its queue uses. */

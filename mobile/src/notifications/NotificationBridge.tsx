@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { everyAtMost } from "../lib/throttle";
+import { resetSecondsFrom } from "../lib/connection";
 import { AppState, Linking, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { useAuth } from "../auth/AuthProvider";
@@ -48,8 +50,11 @@ export const NotificationBridge = () => {
   useEffect(() => {
     if (!chatAllowed) return undefined;
     chatInbox.refresh();
+    let last = Date.now();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") chatInbox.refresh();
+      if (state !== "active" || Date.now() - last < 30_000) return;
+      last = Date.now();
+      chatInbox.refresh();
     });
     return () => sub.remove();
   }, [chatAllowed, myId]);
@@ -104,8 +109,8 @@ export const NotificationBridge = () => {
       return;
     }
     if (!active) return;
-    const sync = () => syncFollowUpReminders().catch(() => {});
-    sync();
+    const sync = everyAtMost(5 * 60_000, () => syncFollowUpReminders().catch(() => {}));
+    sync(true);
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") sync();
     });
@@ -116,9 +121,21 @@ export const NotificationBridge = () => {
   useEffect(() => {
     if (!user || Platform.OS === "web") return;
     if (settings.push) {
-      registerForPush().catch(() => {});
-      const sub = Notifications.addPushTokenListener(() => registerForPush().catch(() => {}));
-      return () => sub.remove();
+      let retry: ReturnType<typeof setTimeout> | null = null;
+      registerForPush().catch((error: unknown) => {
+        const failed = error as { response?: { status?: number; headers?: Record<string, unknown> }; message?: string };
+        if (failed.response?.status !== 429 && !/Trying again in \d+ s/i.test(failed.message || "")) return;
+        const localWait = Number(failed.message?.match(/Trying again in (\d+) s/i)?.[1]);
+        const seconds = localWait || resetSecondsFrom(failed.response?.headers?.ratelimit, failed.response?.headers?.["retry-after"]);
+        retry = setTimeout(() => registerForPush().catch(() => {}), (seconds + 1) * 1000);
+      });
+      const sub = Notifications.addPushTokenListener((token) => {
+        registerForPush(Platform.OS === "android" ? String(token.data) : undefined, Platform.OS !== "android").catch(() => {});
+      });
+      return () => {
+        sub.remove();
+        if (retry) clearTimeout(retry);
+      };
     }
     unregisterPush().catch(() => {});
   }, [user?.id, settings.push]);

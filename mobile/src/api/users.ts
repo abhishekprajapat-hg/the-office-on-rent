@@ -26,9 +26,17 @@ export type TeamUser = {
 };
 
 /* Everyone the caller may see (their company for an admin, their team for a manager). */
-export const listUsers = async (params: Record<string, string | number> = {}) => {
-  const res = await api.get<{ users: TeamUser[] }>("/users", { params: { limit: 200, ...params } });
-  return res.data?.users || [];
+const pendingUsers = new Map<string, Promise<TeamUser[]>>();
+export const listUsers = (params: Record<string, string | number> = {}) => {
+  const query = { limit: 200, ...params };
+  const key = JSON.stringify(query);
+  const existing = pendingUsers.get(key);
+  if (existing) return existing;
+  const request = api.get<{ users: TeamUser[] }>("/users", { params: query, timeout: 15000 })
+    .then((res) => res.data?.users || [])
+    .finally(() => pendingUsers.delete(key));
+  pendingUsers.set(key, request);
+  return request;
 };
 
 /* A field executive's live position, which the server checks when a site visit is marked. */

@@ -36,6 +36,7 @@ import {
   Briefcase,
   Home,
   IndianRupee,
+  Clock3,
 } from "lucide-react";
 import { EmptyState, Skeleton } from "../../../components/ui";
 import { StatusBadge } from "../../../components/crm";
@@ -199,6 +200,21 @@ const INITIAL_VISIBLE_LEADS = 80;
 const VISIBLE_LEADS_INCREMENT = 80;
 const INITIAL_KANBAN_COLUMN_LEADS = 35;
 const KANBAN_COLUMN_INCREMENT = 35;
+
+// When the lead came in: the time typed in Add Lead, else when it was added.
+const formatLeadTime = (lead) => {
+  const value = lead?.leadAt || lead?.createdAt;
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+// Now as a datetime-local value, so Lead time can't be picked in the future.
+const localDateTimeNow = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 
 const isLeadFollowUpDue = (lead, nowMs) => {
   if (!lead?.nextFollowUp || !nowMs) return false;
@@ -990,6 +1006,7 @@ export const LeadsMatrixTable = ({
                           <p className={isDark ? "font-semibold text-cyan-100" : "font-semibold text-cyan-700"}>
                             {lead.assignedTo?.name || "Unassigned"}
                           </p>
+                          <p className={isDark ? "text-slate-400" : "text-slate-500"}>Lead: {formatLeadTime(lead)}</p>
                           <p className={followUpDue ? "font-bold text-rose-600" : (isDark ? "text-slate-400" : "text-slate-500")}>
                             {followUpDue ? "Overdue: " : "Next: "}
                             {formatDate(lead.nextFollowUp)}
@@ -1095,6 +1112,7 @@ export const LeadsMatrixTable = ({
                             <p className={`truncate font-semibold ${isDark ? "text-cyan-100" : "text-cyan-700"}`}>
                               {lead.assignedTo?.name || "Unassigned"}
                             </p>
+                            <p className={`truncate ${isDark ? "text-slate-400" : "text-slate-500"}`}>Lead: {formatLeadTime(lead)}</p>
                             <p className={followUpDue ? "font-bold text-rose-600" : (isDark ? "text-slate-400" : "text-slate-500")}>
                               {followUpDue ? "Overdue: " : "Next: "}
                               {formatDate(lead.nextFollowUp)}
@@ -1196,6 +1214,10 @@ export const LeadsMatrixTable = ({
                       <p className="flex items-center gap-1.5 truncate">
                         <MapPin size={12} />
                         <span className="truncate">{lead.city || "-"}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5 truncate">
+                        <Clock3 size={12} />
+                        Lead: {formatLeadTime(lead)}
                       </p>
                       <p className={`flex items-center gap-1.5 ${followUpDue ? "font-semibold text-rose-600" : ""}`}>
                         <CalendarClock size={12} />
@@ -1302,6 +1324,9 @@ export const LeadsMatrixTable = ({
                         </p>
                         <p className={`mt-0.5 truncate text-xs ${isDark ? "text-slate-400" : "text-slate-500"}`}>
                           {lead.projectInterested || "Project not set"}
+                        </p>
+                        <p className={`mt-0.5 flex items-center gap-1 truncate text-[11px] ${isDark ? "text-slate-400" : "text-slate-500"}`}>
+                          <Clock3 size={11} /> {formatLeadTime(lead)}
                         </p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <LeadSourceBadge lead={lead} />
@@ -1879,12 +1904,17 @@ export const AddLeadModal = ({
               />
             </div>
           ) : null}
-          {showLeadStatus && !LEAD_NO_DATE_STATUSES.includes(formData.leadStatus || "NEW") ? (
-            <FormField
-              label={formData.leadStatus === "SITE_VISIT_SCHEDULED" ? "Site visit date & time" : "Next follow-up date & time"}
-              required={formData.leadStatus === "SITE_VISIT_SCHEDULED"}
-              hint={formData.leadStatus === "SITE_VISIT_SCHEDULED" ? "When the client will visit" : "Optional - when to contact this lead next"}
-            >
+          <FormField label="Lead time" hint="When did this lead come? Leave empty if it came just now">
+            <FormInput
+              icon={CalendarClock}
+              type="datetime-local"
+              max={localDateTimeNow()}
+              value={formData.leadAt || ""}
+              onChange={(event) => updateField("leadAt", event.target.value)}
+            />
+          </FormField>
+          {showLeadStatus && formData.leadStatus === "SITE_VISIT_SCHEDULED" ? (
+            <FormField label="Site visit date & time" required hint="When the client will visit">
               <FormInput
                 icon={CalendarClock}
                 type="datetime-local"
@@ -2102,7 +2132,8 @@ export const AddLeadModal = ({
               ...(requirementInventoryType === "COWORKING" ? [["Company", formData.company]] : []),
               ["Lead source", labelOf(LEAD_SOURCE_CHANNELS, formData.sourceChannel || "", "")],
               ...(showLeadStatus ? [["Lead status", labelOf(LEAD_START_STATUSES, formData.leadStatus || "NEW", "New")]] : []),
-              ...(showLeadStatus && formData.leadStatusDate ? [[formData.leadStatus === "SITE_VISIT_SCHEDULED" ? "Site visit" : "Next follow-up", new Date(formData.leadStatusDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })]] : []),
+              ["Lead time", formData.leadAt ? new Date(formData.leadAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Now"],
+              ...(showLeadStatus && formData.leadStatus === "SITE_VISIT_SCHEDULED" && formData.leadStatusDate ? [["Site visit", new Date(formData.leadStatusDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })]] : []),
               ...(formData.sourceChannel === "BROKER" ? [["Referred by", formData.referredBroker?.name || ""]] : []),
             ]}
           />
