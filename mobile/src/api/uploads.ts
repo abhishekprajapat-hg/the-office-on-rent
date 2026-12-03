@@ -12,7 +12,9 @@ export type UploadCategory =
   | "lead-documents"
   | "profile-images"
   | "coworking-documents"
-  | "task-attachments";
+  | "task-attachments"
+  /* Protected: only the Admin or users allowed to download client documents can open these. */
+  | "enterprise-documents";
 
 export type LocalFile = { uri: string; name: string; mimeType: string; size?: number | null };
 

@@ -562,3 +562,93 @@ identifier, a real display name and a theme-correct splash.
 **The next device build must be a fresh binary, not OTA** — `expo-location`,
 `expo-clipboard`, `expo-notifications`, `expo-device` and `expo-linking` are all
 new native modules since the last build.
+
+## Catch-up with the web, started 2026-12-01
+
+The app was last brought level with the web on 15 Oct 2026. The web has since
+gained about 30,000 lines (233 files). This catch-up is done in phases.
+
+### Phase A — done 2026-12-01
+
+| New | What it is |
+| --- | --- |
+| `api/dailyReports.ts`, `lib/dailyReport.ts` | Daily report endpoints and the web's form checks (counts required, max, part ≤ whole, issue descriptions) |
+| `components/DailyReportFields.tsx` | One form for filing and for a manager's correction, issues editor included |
+| `screens/dailyReports/DailyReportScreen.tsx` | Today's report (submit, edit today) and my last 30 days with missed days |
+| `screens/dailyReports/TeamReportsScreen.tsx` | Managers/Admins: who filed on a day (date stepper, state filter) and per-person 7/30-day view with % of target |
+| `screens/dailyReports/DailyReportDetailScreen.tsx` | One report; correct it with a reason; correction history |
+| `components/DailyReportNudge.tsx` | Home card on every role's home until today's report is sent |
+| `screens/attendance/WorkCalendarScreen.tsx` | Half-day cutoff and company holidays (attendance policy) |
+| `AddLeadScreen`, `lib/leadForm.ts` | 14 Nov: a name must contain a letter; a duplicate number offers "Open the existing lead" |
+
+The other 14 Nov fixes (search a number however it was typed, search by lead
+owner, search across all pages) are server-side; the app already searches on
+the server, so it gets them without changes.
+
+Closure proof: TypeScript passed, all 91 mobile tests passed.
+
+### Still to port
+
+- Project knowledge (details catalogue, verify, PDF export, linked units, coworking/stock fields)
+- Relationships: contact profile, firms, merge, RERA import, inventory sources, confirm inventory, set owner
+- Handover panel, weekly-off editor, client-document access toggle (admin)
+- Database module (contacts, buildings, links, interactions, inventory occupancy/owners)
+- Leads: bulk upload assignment (AUTO / USER) and upload report/batches, bulk delete, lead touch status, team summary, Meta lead failures
+- Performance: score history and increment reviews; targets assign panel
+- Enterprise Offices: dashboard, offices, owners (kept separate from CRM owners), tenants, agreements, notice, end occupancy, checklists, documents, obligations/recovery, payments and ledger, reminders
+
+### Glass look — 2026-12-01
+
+The app now uses the web's "CRM Web Glass" look (frontend/src/styles/glass.css),
+keeping the phone layout (bottom tabs):
+
+- `theme/tokens.ts`: the web's --g-* values (glass card, glass2, glassHi, modal,
+  hairline, divider, ink/mut/fnt, ok/warn/bad/vio and their soft fills). New
+  roles: `wallBase`, `wallBlobs`, `field`, `modal`, `divider`, `glassHi`, `shadow`.
+  `bg` is transparent; `surface` is see-through glass, so anything floating over
+  content (sheets, pinned footers, transparent modals) uses `modal`.
+- `theme/accents.ts` `wallFor()`: the web's --g-wall, from the accent scale.
+- `ui/Wallpaper.tsx`: the radial wallpaper without a gradient module (stacked
+  circles, opacity 1/(N-n+1) = an exact linear fade). Drawn behind every stack
+  screen via `screenLayout`; the header draws the matching top slice.
+- Header is the web's floating glass bar; cards 22px with the web shadow (iOS);
+  fields and dropdowns use glass2; buttons 14px, primary with the blue glow (iOS).
+- Android: no shadows on glass (elevation shows through see-through fills).
+- Not yet matched: the solid blue hero card on the role homes (the web home has
+  status chips, greeting and glass stat cards instead).
+
+### Rule from the owner — 2026-12-01
+
+The app has exactly the web's features and pages, nothing extra. More lists the
+web sidebar's pages (Work, Sales, Business, Admin, Coworking), same names and
+order. Pages the web keeps inside another page are opened from that page:
+Leave, history, team attendance and holidays from Attendance; Team salaries
+from Salary; Team reports from Daily Reports; Revenue from Finance; Roles from
+Team; Lead pool, team pipeline and bulk upload from Pipeline; My requests from
+Profile.
+
+### Enterprise Offices — 2026-12-02
+
+Ported page for page from frontend/src/modules/enterprise, Admin and Manager
+with the `enterprise` page (as the web's routes). More → Enterprise Offices:
+Dashboard, Offices, Tenants, Owners, Payments & dues, Reports.
+
+| New | Web source |
+| --- | --- |
+| `api/enterprise.ts` | services/enterpriseService.js (every endpoint) |
+| `lib/enterprise.ts` | enterpriseHelpers.js, utils/noticePeriod.js, database/dbHelpers.js |
+| `components/enterprise/kit.tsx` | dbUi + enterpriseWidgets (panels, stats, tables as lists, forms, files, reminders, period picker, prompt) |
+| `components/enterprise/forms.tsx` | Office wizard, office edit, Enterprise Owner, agreement, tenant, tenant picker, KYC, document slots |
+| `components/enterprise/moneyForms.tsx` | Payment + allocation, promise / follow-up / dispute / adjust, charge, ledger (deposit, fit-out, registration, electricity, TDS / GST), notice, end occupancy, document checklists |
+| `screens/enterprise/EnterpriseScreens.tsx` | EnterpriseDashboard + EnterpriseWorkspacePage (Offices, Tenants, Owners, Payments, Reports with Excel export) |
+| `screens/enterprise/EnterpriseOfficeScreen.tsx` | EnterpriseOfficePage, all 10 tabs |
+| `screens/enterprise/EnterprisePartyScreen.tsx` | EnterprisePartyPage (owner / tenant) |
+| `components/enterprise/ReminderBanner.tsx` | EnterpriseReminderBanner (on Notifications) |
+
+Protected files (enterprise-documents) open through `lib/openFile.ts`, which
+downloads with the user's token and hands the file to the share sheet; a phone
+browser carries no token. `/access/me`'s `canDownloadClientDocuments` is now
+read into the access profile.
+
+Closure proof: TypeScript passed, all 101 mobile tests passed (7 new for the
+Enterprise date and money rules). Not yet run on a device.

@@ -34,7 +34,7 @@ export const FilterSheet = ({
     <Modal transparent visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: colors.overlay, paddingTop: insets.top + 44 }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close filters" />
-        <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.modal }]}>
           <View style={styles.top}>
             <Grabber />
             <View style={styles.head}>
@@ -51,7 +51,7 @@ export const FilterSheet = ({
             </View>
           </View>
           <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
-          <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
+          <View style={[styles.footer, { borderTopColor: colors.divider, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
             <Button label="Cancel" variant="secondary" style={styles.cancel} onPress={onClose} />
             <Button
               label={applyLabel}

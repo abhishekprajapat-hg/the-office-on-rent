@@ -16,6 +16,9 @@ import {
 import { formatClock, formatDate, formatDayLong, formatMinutes, formatTime } from "../../lib/format";
 import { currentPosition } from "../../lib/location";
 import { useQuery } from "../../lib/useQuery";
+import { useAuth } from "../../auth/AuthProvider";
+import { canDoPageAction } from "../../api/access";
+import { isManagement } from "../../lib/roles";
 import { useTheme } from "../../theme/ThemeProvider";
 import { space, toneColors, type Tone } from "../../theme/tokens";
 import type { AttendanceDay } from "../../api/types";
@@ -39,6 +42,7 @@ const useTick = (active: boolean) => {
 };
 
 export const AttendanceScreen = () => {
+  const { user: authUser, access: authAccess } = useAuth();
   const navigation = useNavigation();
   const { colors } = useTheme();
   const { data, loading, error, refreshing, refresh, setData } = useQuery(
@@ -162,7 +166,7 @@ export const AttendanceScreen = () => {
             </View>
           ) : (
             <View style={styles.row}>
-              <Button label="Break" icon="cafe-outline" variant="secondary" style={[styles.flex, { backgroundColor: colors.bg }]} loading={busy === "break"} onPress={() => setChoosingBreak(true)} />
+              <Button label="Break" icon="cafe-outline" variant="secondary" style={[styles.flex, { backgroundColor: colors.surfaceAlt }]} loading={busy === "break"} onPress={() => setChoosingBreak(true)} />
               <Button
                 label={confirmOut ? "Tap to confirm" : "Check out"}
                 icon="log-out-outline"
@@ -252,6 +256,12 @@ export const AttendanceScreen = () => {
           chevron
           onPress={() => navigation.navigate("Leave")}
         />
+        {isManagement(authUser?.role) ? (
+          <ListRow title="Team attendance" subtitle="Who is in, late or on leave today" left={<IconTile icon="people-circle" tone="primary" />} chevron onPress={() => navigation.navigate("TeamAttendance")} />
+        ) : null}
+        {isManagement(authUser?.role) && canDoPageAction(authUser, authAccess, "attendance", "edit") ? (
+          <ListRow title="Holidays & half day" subtitle="Company holidays and the half-day cutoff" left={<IconTile icon="calendar-clear" tone="primary" />} chevron onPress={() => navigation.navigate("WorkCalendar")} />
+        ) : null}
       </ListCard>
 
       {history.length ? (

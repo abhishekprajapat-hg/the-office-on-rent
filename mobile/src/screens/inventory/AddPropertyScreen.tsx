@@ -517,7 +517,7 @@ export const AddPropertyScreen = ({ navigation, route }: RootScreenProps<"AddPro
               <Toggle value={gst} label="GST applicable" onChange={setGst} />
             </View>
             {rent && num(form.carpetArea) ? (
-              <View style={[styles.note, { backgroundColor: colors.bg }]}>
+              <View style={[styles.note, { backgroundColor: colors.field }]}>
                 <Text variant="small" color="muted">
                   Works out to ₹{Math.round(rent / num(form.carpetArea)!).toLocaleString("en-IN")} / sq ft on carpet
                 </Text>
@@ -753,7 +753,7 @@ const FileList = ({
 const AddTile = ({ icon, label, onPress }: { icon: "camera" | "images"; label: string; onPress: () => void }) => {
   const { colors } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.photoCell, styles.addTile, { borderColor: colors.border, backgroundColor: colors.bg }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.photoCell, styles.addTile, { borderColor: colors.border, backgroundColor: colors.field }]}>
       <Icon name={icon} size={22} color={colors.primary} />
       <Text variant="tiny" color="muted">
         {label}

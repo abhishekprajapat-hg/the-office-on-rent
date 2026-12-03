@@ -210,7 +210,7 @@ export const NewTaskScreen = ({ route, navigation }: RootScreenProps<"NewTask">)
           accessibilityLabel={`Assign to: ${assigneeName || "Me"}`}
           disabled={lockAssignee}
           onPress={() => setPicker("assignee")}
-          style={[styles.row, { backgroundColor: colors.bg }]}
+          style={[styles.row, { backgroundColor: colors.field }]}
         >
           <Icon name={lockAssignee ? "lock-closed-outline" : "person-outline"} size={18} color={colors.primary} />
           <Text variant="body" color="muted" style={[styles.flex, styles.rowLabel]}>
@@ -238,7 +238,7 @@ export const NewTaskScreen = ({ route, navigation }: RootScreenProps<"NewTask">)
       </View>
 
       {!production ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Lead: ${lead?.name || "none"}`} onPress={() => setPicker("lead")} style={[styles.row, { backgroundColor: colors.bg }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Lead: ${lead?.name || "none"}`} onPress={() => setPicker("lead")} style={[styles.row, { backgroundColor: colors.field }]}>
           <Icon name="link-outline" size={18} color={colors.primary} />
           <Text variant="body" color="muted" style={[styles.flex, styles.rowLabel]}>
             Lead
@@ -254,7 +254,7 @@ export const NewTaskScreen = ({ route, navigation }: RootScreenProps<"NewTask">)
         <Text variant="smallStrong" color="muted">
           Category tags
         </Text>
-        <View style={[styles.tagEditor, { borderColor: colors.border, backgroundColor: colors.bg }]}>
+        <View style={[styles.tagEditor, { borderColor: colors.border, backgroundColor: colors.field }]}>
           {tags.map((tag) => (
             <Pressable key={tag} accessibilityRole="button" accessibilityLabel={`Remove tag ${tag}`} onPress={() => setTags((list) => list.filter((item) => item !== tag))} style={[styles.tag, { backgroundColor: colors.primarySoft }]}>
               <Text variant="smallStrong" color="primary">
@@ -304,7 +304,7 @@ export const NewTaskScreen = ({ route, navigation }: RootScreenProps<"NewTask">)
         {subtasks.map((subtask, index) => {
           const done = subtaskStatus(subtask) === "COMPLETED";
           return (
-            <Pressable key={subtask._id || `draft-${index}`} accessibilityRole="button" onPress={() => setEditing({ index })} style={[styles.subtask, { backgroundColor: colors.bg }]}>
+            <Pressable key={subtask._id || `draft-${index}`} accessibilityRole="button" onPress={() => setEditing({ index })} style={[styles.subtask, { backgroundColor: colors.field }]}>
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: done }}

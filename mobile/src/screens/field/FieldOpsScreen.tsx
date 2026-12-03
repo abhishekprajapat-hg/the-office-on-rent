@@ -202,7 +202,7 @@ export const FieldOpsScreen = () => {
         </Pressable>
       </View>
 
-      <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 12) + 14, maxHeight: sheetHeight }]}>
+      <View style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: Math.max(insets.bottom, 12) + 14, maxHeight: sheetHeight }]}>
         <Grabber />
         {manager ? (
           <Segmented

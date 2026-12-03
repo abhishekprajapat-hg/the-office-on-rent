@@ -61,6 +61,9 @@ export type AttendancePolicy = {
   officeRadiusMeters?: number;
   offices?: { name: string; latitude: number; longitude: number; radiusMeters?: number }[];
   notes?: string;
+  /* Work calendar (16 Oct 2026, 4.2/4.4): null switches the half-day cutoff off. */
+  halfDayCheckInCutoffMinutes?: number | null;
+  holidays?: { date: string; name: string }[];
 };
 export const getAttendancePolicy = async () => (await api.get<{ policy: AttendancePolicy }>("/attendance/policy")).data?.policy;
 export const updateAttendancePolicy = async (patch: Partial<AttendancePolicy>) => (await api.patch<{ policy: AttendancePolicy }>("/attendance/policy", patch)).data?.policy;

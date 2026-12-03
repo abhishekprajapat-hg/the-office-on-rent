@@ -165,7 +165,7 @@ export const LeadDetailScreen = ({ route, navigation }: RootScreenProps<"LeadDet
                 onPress={action.onPress}
                 style={({ pressed }) => [
                   styles.action,
-                  { backgroundColor: pressed ? colors.primarySoft : colors.bg, opacity: action.onPress ? 1 : 0.35 },
+                  { backgroundColor: pressed ? colors.primarySoft : colors.surfaceAlt, opacity: action.onPress ? 1 : 0.35 },
                 ]}
               >
                 <Icon name={action.icon} size={19} color={colors.primary} />
@@ -227,7 +227,7 @@ export const LeadDetailScreen = ({ route, navigation }: RootScreenProps<"LeadDet
         {tab === "activity" ? <LeadActivityTab lead={lead} activity={data.activity} tasks={data.tasks} /> : null}
       </Body>
 
-      <View style={[styles.footer, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+      <View style={[styles.footer, { backgroundColor: colors.modal, borderTopColor: colors.divider, paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
         <Button label="Add task" variant="secondary" icon="add-circle-outline" style={styles.flex} onPress={() => navigation.navigate("NewTask", { leadId: lead._id, leadName: lead.name })} />
         <Button label="Update status" icon="swap-horizontal" style={styles.wide} onPress={() => navigation.navigate("UpdateLead", { leadId: lead._id })} />
       </View>

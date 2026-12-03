@@ -51,8 +51,12 @@ export const AppLock = ({ children }: { children: React.ReactNode }) => {
 
   if (!active || !locked) return <>{children}</>;
 
+  // The lock covers the app rather than replacing it, so the screen underneath
+  // (a chat with a photo half sent, a form) is still there after unlocking.
   return (
-    <View style={[styles.cover, { backgroundColor: colors.bg }]}>
+    <View style={styles.root}>
+      {children}
+      <View style={[StyleSheet.absoluteFill, styles.cover, { backgroundColor: colors.wallBase }]}>
       <BrandLogo height={44} style={styles.logo} />
       <Text variant="title" align="center">
         Locked
@@ -62,12 +66,14 @@ export const AppLock = ({ children }: { children: React.ReactNode }) => {
       </Text>
       <Button label={`Unlock with ${label}`} icon="finger-print" onPress={attempt} style={styles.button} />
       <Button label="Sign out" variant="ghost" onPress={() => signOut()} />
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  cover: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 10 },
+  root: { flex: 1 },
+  cover: { alignItems: "center", justifyContent: "center", padding: 32, gap: 10 },
   logo: { alignSelf: "center", marginBottom: 8 },
   button: { alignSelf: "stretch", marginTop: 12 },
 });

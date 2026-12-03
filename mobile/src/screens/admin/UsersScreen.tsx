@@ -21,9 +21,14 @@ export const UsersScreen = ({ route, navigation }: RootScreenProps<"Users">) => 
   React.useLayoutEffect(() => {
     navigation.setOptions({
       title: accessMode ? "Page access" : "Users",
-      headerRight: () => <HeaderButton icon="person-add" label="Add user" variant="secondary" onPress={() => navigation.navigate("AddUser")} />,
+      headerRight: () => (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {me.role === "ADMIN" || me.role === "MANAGER" ? <HeaderButton icon="id-card-outline" label="Roles" variant="secondary" onPress={() => navigation.navigate("Roles")} /> : null}
+          <HeaderButton icon="person-add" label="Add user" variant="secondary" onPress={() => navigation.navigate("AddUser")} />
+        </View>
+      ),
     });
-  }, [navigation, accessMode]);
+  }, [navigation, accessMode, me.role]);
 
   const roles = useMemo(() => [...new Set((data || []).map((user) => user.role))], [data]);
   const rows = useMemo(() => {

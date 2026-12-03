@@ -163,7 +163,7 @@ export const LeadsScreen = () => {
             onPress={() => setFiltersOpen(true)}
           />
           {filterCount ? (
-            <View style={[styles.filterBadge, { backgroundColor: colors.primary, borderColor: colors.bg }]} pointerEvents="none">
+            <View style={[styles.filterBadge, { backgroundColor: colors.primary, borderColor: colors.wallBase }]} pointerEvents="none">
               <Text variant="tiny" color={colors.onPrimary}>
                 {filterCount}
               </Text>

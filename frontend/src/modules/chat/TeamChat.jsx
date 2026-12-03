@@ -3029,46 +3029,67 @@ const TeamChat = ({ theme = "light", embedded = false, visible = true }) => {
               </div>
             )}
             {queuedMedia.length > 0 && (
+              /* Picked files before sending: a preview of each, Remove on each, and Add more. */
               <div className={`mb-3 rounded-xl border p-2.5 ${isDark ? "border-emerald-400/25 bg-emerald-500/10" : "border-emerald-200 bg-emerald-50/80"}`}>
                 <div className="mb-2 flex items-center justify-between">
                   <p className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${isDark ? "text-emerald-200" : "text-emerald-700"}`}>
-                    Media Attachments
+                    Selected media
                   </p>
                   <span className={`text-[10px] ${isDark ? "text-slate-400" : "text-slate-500"}`}>
                     {queuedMedia.length}/{MAX_MEDIA_ATTACHMENTS}
                   </span>
                 </div>
-                <div className="space-y-2">
+                <div className="flex gap-2 overflow-x-auto pb-1">
                   {queuedMedia.map((media, index) => (
                     <div
                       key={`${media.url}-${index}`}
-                      className={`rounded-lg border p-2 ${
+                      className={`relative flex h-28 w-28 shrink-0 flex-col overflow-hidden rounded-lg border ${
                         isDark ? "border-slate-700 bg-slate-900/80" : "border-slate-200 bg-white"
                       }`}
+                      title={buildMediaLabel(media)}
                     >
-                      <div className="flex items-center gap-2">
-                        <div className={`flex h-9 w-9 items-center justify-center rounded ${isDark ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-500"}`}>
-                          {media.kind === "image" ? <Share2 size={14} /> : <FileText size={14} />}
+                      {media.kind === "image" ? (
+                        <img src={media.url} alt={buildMediaLabel(media)} className="h-full w-full object-cover" />
+                      ) : media.kind === "video" ? (
+                        <video src={media.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className={`flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-center ${isDark ? "text-slate-300" : "text-slate-500"}`}>
+                          {media.kind === "audio" ? <Volume2 size={22} /> : <FileText size={22} />}
+                          <span className={`line-clamp-2 break-all text-[10.5px] font-semibold ${isDark ? "text-slate-100" : "text-slate-800"}`}>{buildMediaLabel(media)}</span>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className={`truncate text-xs font-semibold ${isDark ? "text-slate-100" : "text-slate-900"}`}>
-                            {buildMediaLabel(media)}
-                          </p>
-                          <p className={`text-[11px] ${isDark ? "text-slate-400" : "text-slate-500"}`}>
-                            {media.kind.toUpperCase()}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveQueuedMedia(media.url)}
-                          className={`rounded-lg p-1 transition-colors ${isDark ? "text-slate-300 hover:bg-slate-800" : "text-slate-500 hover:bg-slate-100"}`}
-                          title="Remove media"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
+                      )}
+                      {media.kind === "video" ? (
+                        <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">Video</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveQueuedMedia(media.url)}
+                        disabled={sending}
+                        className="absolute right-1 top-1 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10.5px] font-semibold text-white transition-colors hover:bg-rose-600 disabled:opacity-60"
+                        title={`Remove ${buildMediaLabel(media)}`}
+                        aria-label={`Remove ${buildMediaLabel(media)}`}
+                      >
+                        <X size={11} /> Remove
+                      </button>
                     </div>
                   ))}
+                  {uploadingMedia ? (
+                    <div className={`flex h-28 w-28 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-[11px] font-semibold ${isDark ? "border-slate-600 text-slate-300" : "border-slate-300 text-slate-500"}`}>
+                      <RefreshCw size={18} className="animate-spin" /> Uploading…
+                    </div>
+                  ) : queuedMedia.length < MAX_MEDIA_ATTACHMENTS ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenMediaPicker}
+                      disabled={sending}
+                      className={`flex h-28 w-28 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed text-[11.5px] font-semibold transition-colors disabled:opacity-60 ${
+                        isDark ? "border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/10" : "border-emerald-400 text-emerald-700 hover:bg-emerald-50"
+                      }`}
+                      title="Add more media"
+                    >
+                      <Paperclip size={18} /> Add more
+                    </button>
+                  ) : null}
                 </div>
               </div>
             )}

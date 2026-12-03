@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useMemo, useState } from "react";
+import { EnterpriseReminderBanner } from "../../components/enterprise/ReminderBanner";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { getTodayFollowUps } from "../../api/leads";
@@ -115,6 +116,7 @@ export const NotificationsScreen = () => {
 
   return (
     <Body refreshing={refreshing} onRefresh={refresh} style={styles.body}>
+      <EnterpriseReminderBanner />
       <FilterBar
         filters={[
           {

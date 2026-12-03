@@ -113,7 +113,7 @@ export const RecordPaymentScreen = () => {
           <Text variant="smallStrong" color="muted" style={styles.label}>
             {kind === "INCOME" ? "Payment type" : "Category"}
           </Text>
-          <Pressable onPress={() => setPicking(true)} style={[styles.select, { backgroundColor: colors.bg, borderColor: colors.border }]} accessibilityRole="button">
+          <Pressable onPress={() => setPicking(true)} style={[styles.select, { backgroundColor: colors.field, borderColor: colors.border }]} accessibilityRole="button">
             <Text variant="body" style={styles.selectText}>
               {human(category)}
             </Text>

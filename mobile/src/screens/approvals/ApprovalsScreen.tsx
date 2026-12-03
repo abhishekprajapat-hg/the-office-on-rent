@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { decide, loadApprovals, reasonRequired, type ApprovalItem, type ApprovalKind } from "../../api/approvals";
 import { errorMessage, mediaUrl } from "../../api/client";
@@ -9,7 +9,7 @@ import { useQuery } from "../../lib/useQuery";
 import type { RootScreenProps } from "../../navigation/types";
 import { useTheme } from "../../theme/ThemeProvider";
 import { space, toneColors, type Tone } from "../../theme/tokens";
-import { Avatar, Badge, Button, Card, FilterBar, EmptyState, ErrorState, Field, Icon, InlineError, Loading, Text, type IconName } from "../../ui";
+import { ActionSheet, Avatar, Badge, Button, Card, CheckSquare, FilterBar, EmptyState, ErrorState, Field, Icon, InlineError, Loading, Sheet, Text, type IconName } from "../../ui";
 
 const KINDS: { key: "ALL" | ApprovalKind; label: string; icon: IconName; tone: Tone }[] = [
   { key: "ALL", label: "All", icon: "file-tray-full-outline", tone: "primary" },
@@ -23,6 +23,7 @@ const KINDS: { key: "ALL" | ApprovalKind; label: string; icon: IconName; tone: T
 ];
 
 const STATUS_TONE: Record<string, Tone> = { PENDING: "warning", APPROVED: "success", REJECTED: "danger", CANCELLED: "neutral" };
+const itemKey = (item: ApprovalItem) => `${item.kind}-${item.id}`;
 
 export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) => {
   const user = useUser();
@@ -31,6 +32,14 @@ export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) =>
   const [show, setShow] = useState<"PENDING" | "DONE">("PENDING");
   const [when, setWhen] = useState<DateWindow>("ALL");
   const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectNote, setRejectNote] = useState("");
+  const [rejectNoteError, setRejectNoteError] = useState<string | null>(null);
+  const [bulkMode, setBulkMode] = useState<"approve" | "reject" | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
   const { data, loading, error, refreshing, refresh, reload } = useQuery(loadApprovals, []);
 
   const items = useMemo(
@@ -45,11 +54,67 @@ export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) =>
     [data, kind, show, when, query],
   );
   const pendingBy = (key: "ALL" | ApprovalKind) => (data || []).filter((item) => item.status === "PENDING" && (key === "ALL" || item.kind === key)).length;
+  const selectedItems = items.filter((item) => item.status === "PENDING" && selected.has(itemKey(item)));
+  const allVisibleSelected = show === "PENDING" && items.length > 0 && selectedItems.length === items.length;
+  const bulkBusy = bulkMode !== null;
+
+  useEffect(() => {
+    const pending = new Set((data || []).filter((item) => item.status === "PENDING").map(itemKey));
+    setSelected((current) => {
+      if (![...current].some((key) => !pending.has(key))) return current;
+      return new Set([...current].filter((key) => pending.has(key)));
+    });
+  }, [data]);
+
+  const clearSelection = () => setSelected(new Set());
+  const toggleSelection = (key: string) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const selectVisible = () => setSelected(allVisibleSelected ? new Set() : new Set(items.map(itemKey)));
+
+  const processSelected = async (approve: boolean, note = "") => {
+    const batch = selectedItems.slice();
+    if (!batch.length || bulkBusy) return;
+    if (!approve && batch.some((item) => reasonRequired(item.kind, false)) && !note.trim()) {
+      setRejectNoteError("Add a reason for inventory or status requests.");
+      return;
+    }
+    setRejectOpen(false);
+    setBulkMode(approve ? "approve" : "reject");
+    setBulkError(null);
+    setBulkNotice(null);
+    const failed: string[] = [];
+    let firstError: string | null = null;
+    for (const item of batch) {
+      try {
+        await decide(item, approve, note, user.role);
+      } catch (err) {
+        failed.push(itemKey(item));
+        firstError ||= errorMessage(err);
+      }
+    }
+    const completed = batch.length - failed.length;
+    setSelected(new Set(failed));
+    if (completed) setBulkNotice(`${completed} decision${completed === 1 ? "" : "s"} saved.`);
+    if (failed.length) setBulkError(`${failed.length} could not be processed. ${firstError || "Please try again."}`);
+    setBulkMode(null);
+    reload();
+  };
+
+  const openReject = () => {
+    setRejectNote("");
+    setRejectNoteError(null);
+    setRejectOpen(true);
+  };
 
   if (loading) return <Loading />;
   if (error) return <ErrorState message={error} onRetry={refresh} />;
 
   return (
+    <View style={styles.root}>
     <FlatList
       style={{ backgroundColor: colors.bg }}
       contentContainerStyle={[styles.list, !items.length && styles.grow]}
@@ -71,7 +136,7 @@ export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) =>
                   count: show === "PENDING" ? pendingBy(item.key) : undefined,
                 })),
                 value: kind,
-                onChange: (key: string) => setKind(key as typeof kind),
+                onChange: (key: string) => { clearSelection(); setKind(key as typeof kind); },
               },
               {
                 label: "Show",
@@ -81,20 +146,28 @@ export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) =>
                   { key: "DONE", label: "Decided", hint: "Approved or rejected" },
                 ],
                 value: show,
-                onChange: (key: string) => setShow(key as typeof show),
+                onChange: (key: string) => { clearSelection(); setShow(key as typeof show); },
               },
               {
                 label: "When",
                 icon: "calendar-outline",
                 options: DATE_WINDOWS.map((item) => ({ key: item.key, label: item.label })),
                 value: when,
-                onChange: (key: string) => setWhen(key as DateWindow),
+                onChange: (key: string) => { clearSelection(); setWhen(key as DateWindow); },
               },
             ]}
           />
           <View style={styles.search}>
-            <Field value={query} onChangeText={setQuery} placeholder="Search by name, lead or note" icon="search" compact surface autoCapitalize="none" />
+            <Field value={query} onChangeText={(value) => { clearSelection(); setQuery(value); }} placeholder="Search by name, lead or note" icon="search" compact surface autoCapitalize="none" />
           </View>
+          {show === "PENDING" && items.length ? (
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: allVisibleSelected, disabled: bulkBusy }} accessibilityLabel="Select all shown approvals" onPress={selectVisible} disabled={bulkBusy} style={styles.selectAll}>
+              <CheckSquare checked={allVisibleSelected} size={20} />
+              <Text variant="smallStrong" color="muted">Select all shown ({items.length})</Text>
+            </Pressable>
+          ) : null}
+          {bulkNotice ? <Text variant="smallStrong" color="success" style={styles.feedback}>{bulkNotice}</Text> : null}
+          <View style={styles.feedback}><InlineError message={bulkError} /></View>
         </View>
       }
       ListEmptyComponent={
@@ -104,8 +177,49 @@ export const ApprovalsScreen = ({ navigation }: RootScreenProps<"Approvals">) =>
           <EmptyState icon="checkmark-done-circle-outline" title={show === "PENDING" ? "All clear" : "Nothing decided yet"} message={show === "PENDING" ? "Nothing is waiting for your approval." : undefined} />
         )
       }
-      renderItem={({ item }) => <ApprovalCard item={item} role={user.role} onDone={reload} onOpenLead={(leadId) => navigation.navigate("LeadDetail", { leadId })} />}
+      renderItem={({ item }) => <ApprovalCard item={item} role={user.role} selected={selected.has(itemKey(item))} selectionDisabled={bulkBusy} onToggle={() => toggleSelection(itemKey(item))} onDone={() => { setSelected((current) => { const next = new Set(current); next.delete(itemKey(item)); return next; }); reload(); }} onOpenLead={(leadId) => navigation.navigate("LeadDetail", { leadId })} />}
     />
+    {selectedItems.length ? (
+      <View style={[styles.bulkBar, { backgroundColor: colors.modal, borderColor: colors.border }]}>
+        <View style={styles.bulkTop}>
+          <Text variant="bodyStrong" style={styles.flex}>{selectedItems.length} selected</Text>
+          <Button label="Clear" variant="ghost" size="sm" disabled={bulkBusy} onPress={clearSelection} />
+        </View>
+        <View style={styles.bulkActions}>
+          <Button label="Reject selected" variant="danger" size="sm" style={styles.flex} loading={bulkMode === "reject"} disabled={bulkBusy} onPress={openReject} />
+          <Button label="Approve selected" size="sm" style={styles.flex} loading={bulkMode === "approve"} disabled={bulkBusy} onPress={() => setConfirmBulk(true)} />
+        </View>
+      </View>
+    ) : null}
+    <ActionSheet
+      visible={confirmBulk}
+      title={`Approve ${selectedItems.length} selected request${selectedItems.length === 1 ? "" : "s"}?${selectedItems.some((item) => item.kind === "inventory" && user.role !== "ADMIN") ? " Inventory requests will be pre-approved." : ""}${selectedItems.some((item) => item.kind === "fix") ? " Attendance fixes will be excused." : ""}`}
+      onClose={() => setConfirmBulk(false)}
+      actions={[{ key: "approve", icon: "checkmark-circle-outline", label: "Approve selected", onPress: () => processSelected(true) }]}
+    />
+    <Sheet
+      visible={rejectOpen}
+      title={`Reject ${selectedItems.length} selected request${selectedItems.length === 1 ? "" : "s"}`}
+      subtitle={`The same note will be sent with each request.${selectedItems.some((item) => item.kind === "fix") ? " Attendance fixes will receive a warning." : ""}`}
+      onClose={() => { if (!bulkBusy) setRejectOpen(false); }}
+      footer={
+        <View style={styles.bulkActions}>
+          <Button label="Cancel" variant="secondary" size="sm" style={styles.flex} onPress={() => setRejectOpen(false)} />
+          <Button label="Reject selected" variant="danger" size="sm" style={styles.flex} loading={bulkMode === "reject"} onPress={() => processSelected(false, rejectNote)} />
+        </View>
+      }
+    >
+      <Field
+        label={selectedItems.some((item) => reasonRequired(item.kind, false)) ? "Reason (required)" : "Note (optional)"}
+        placeholder="Tell the requesters why"
+        value={rejectNote}
+        onChangeText={(value) => { setRejectNote(value); setRejectNoteError(null); }}
+        error={rejectNoteError || undefined}
+        multiline
+        maxLength={500}
+      />
+    </Sheet>
+    </View>
   );
 };
 
@@ -118,7 +232,7 @@ const ago = (value?: string) => {
   return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 };
 
-const ApprovalCard = ({ item, role, onDone, onOpenLead }: { item: ApprovalItem; role: string; onDone: () => void; onOpenLead: (id: string) => void }) => {
+const ApprovalCard = ({ item, role, selected, selectionDisabled, onToggle, onDone, onOpenLead }: { item: ApprovalItem; role: string; selected: boolean; selectionDisabled: boolean; onToggle: () => void; onDone: () => void; onOpenLead: (id: string) => void }) => {
   const { colors } = useTheme();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
@@ -145,8 +259,13 @@ const ApprovalCard = ({ item, role, onDone, onOpenLead }: { item: ApprovalItem; 
   };
 
   return (
-    <Card style={styles.card}>
+    <Card style={[styles.card, selected && { borderColor: colors.primary }]}>
       <View style={styles.top}>
+        {pending ? (
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: selectionDisabled }} accessibilityLabel={`Select ${item.title}`} onPress={onToggle} disabled={selectionDisabled} hitSlop={6} style={styles.selectCard}>
+            <CheckSquare checked={selected} size={20} />
+          </Pressable>
+        ) : null}
         <View style={[styles.kindIcon, { backgroundColor: toneColors(colors, meta.tone).bg }]}>
           <Icon name={meta.icon} size={18} color={toneColors(colors, meta.tone).fg} />
         </View>
@@ -202,7 +321,7 @@ const ApprovalCard = ({ item, role, onDone, onOpenLead }: { item: ApprovalItem; 
           {writing ? <Field value={note} onChangeText={setNote} placeholder="Note for the requester (optional unless rejecting)" multiline maxLength={500} /> : null}
           <InlineError message={error} />
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" onPress={() => act(false)} disabled={Boolean(busy)} style={[styles.reject, { borderColor: colors.border }]}>
+            <Pressable accessibilityRole="button" onPress={() => act(false)} disabled={Boolean(busy) || selectionDisabled} style={[styles.reject, { borderColor: colors.border }]}>
               <Text variant="bodyStrong" color="danger">
                 {busy === "reject" ? "Rejecting…" : item.kind === "fix" ? "Warn" : "Reject"}
               </Text>
@@ -212,6 +331,7 @@ const ApprovalCard = ({ item, role, onDone, onOpenLead }: { item: ApprovalItem; 
               size="sm"
               style={[styles.flex, styles.approve]}
               loading={busy === "approve"}
+              disabled={selectionDisabled}
               onPress={() => act(true)}
             />
           </View>
@@ -224,10 +344,16 @@ const ApprovalCard = ({ item, role, onDone, onOpenLead }: { item: ApprovalItem; 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  root: { flex: 1 },
   grow: { flexGrow: 1 },
   list: { paddingVertical: space.lg },
   header: { gap: space.sm, marginBottom: space.md },
   search: { paddingHorizontal: 14 },
+  selectAll: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", paddingHorizontal: 16, minHeight: 36 },
+  feedback: { marginHorizontal: 16 },
+  bulkBar: { gap: 4, marginHorizontal: 14, marginBottom: 8, padding: 8, borderWidth: 1, borderRadius: 16 },
+  bulkTop: { flexDirection: "row", alignItems: "center" },
+  bulkActions: { flexDirection: "row", gap: 8 },
   chipStrip: { flexGrow: 0 },
   chipScroll: { gap: 6, paddingHorizontal: space.lg, alignItems: "center" },
   toggle: { alignSelf: "flex-end", paddingHorizontal: space.lg },
@@ -238,6 +364,7 @@ const styles = StyleSheet.create({
   separator: { height: space.sm },
   card: { gap: space.sm, marginHorizontal: space.lg },
   top: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+  selectCard: { width: 24, height: 38, justifyContent: "center" },
   kindIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   note: { padding: space.sm, borderRadius: 8 },
   doc: { flexDirection: "row", alignItems: "center", gap: 6 },

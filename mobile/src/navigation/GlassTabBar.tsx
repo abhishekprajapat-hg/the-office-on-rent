@@ -48,8 +48,9 @@ export const GlassTabBar = ({ state, navigation }: BottomTabBarProps) => {
     !runsTeam && createChat ? { key: "chat", icon: "chatbubble-outline", label: "New chat", onPress: () => navigation.navigate("NewChat" as never) } : null,
     kind === "admin" && canOpenPage(user, access, "admin_team") ? { key: "user", icon: "person-add-outline", label: "Add a teammate", onPress: () => navigation.navigate("AddUser" as never) } : null,
   ].filter(Boolean) as SheetAction[];
-  const glass = scheme === "dark" ? "rgba(28,34,54,0.92)" : "rgba(255,255,255,0.94)";
-  const glassLine = scheme === "dark" ? "rgba(255,255,255,0.12)" : "rgba(14,22,48,0.08)";
+  // The web's floating glass, a little more opaque here because nothing behind it is blurred.
+  const glass = scheme === "dark" ? "rgba(22,28,48,0.9)" : "rgba(255,255,255,0.86)";
+  const glassLine = colors.border;
 
   const go = (name: TabName) => {
     const route = state.routes.find((item) => item.name === name);
@@ -76,7 +77,7 @@ export const GlassTabBar = ({ state, navigation }: BottomTabBarProps) => {
   };
 
   return (
-    <View style={[styles.wrap, { backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 10) + 6 }]}>
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}>
       <View style={styles.row}>
         <View style={[styles.bar, { backgroundColor: glass, borderColor: glassLine }]}>
           {tabs.map((tab) => {
@@ -89,19 +90,28 @@ export const GlassTabBar = ({ state, navigation }: BottomTabBarProps) => {
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={badge ? `${tab.label}, ${badge}` : tab.label}
                 onPress={() => go(tab.name)}
-                style={[styles.tab, active && { backgroundColor: colors.primarySoft }]}
+                style={styles.tab}
               >
-                <Icon name={(active ? tab.icon : `${tab.icon}-outline`) as IconName} size={22} color={active ? colors.primary : colors.textMuted} />
-                <Text variant="tiny" color={active ? colors.primary : colors.textMuted} style={styles.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} allowFontScaling={false}>
+                {/* The selected icon gets the same round highlight on every tab. */}
+                <View style={[styles.iconPill, active && { backgroundColor: colors.primarySoft }]}>
+                  <Icon name={(active ? tab.icon : `${tab.icon}-outline`) as IconName} size={20} color={active ? colors.primary : colors.textMuted} />
+                  {badge ? (
+                    <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: glass }]}>
+                      <Text variant="tiny" color="#fff" style={styles.badgeText} allowFontScaling={false}>
+                        {badge > 99 ? "99+" : badge}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text
+                  variant="tiny"
+                  color={active ? colors.primary : colors.textMuted}
+                  style={[styles.label, active && styles.labelActive]}
+                  numberOfLines={1}
+                  allowFontScaling={false}
+                >
                   {tab.label}
                 </Text>
-                {badge ? (
-                  <View style={[styles.badge, { backgroundColor: colors.danger }]}>
-                    <Text variant="tiny" color="#fff" style={styles.badgeText} allowFontScaling={false}>
-                      {badge > 99 ? "99+" : badge}
-                    </Text>
-                  </View>
-                ) : null}
               </Pressable>
             );
           })}
@@ -110,9 +120,9 @@ export const GlassTabBar = ({ state, navigation }: BottomTabBarProps) => {
           accessibilityRole="button"
           accessibilityLabel={fab.label}
           onPress={onFab}
-          style={({ pressed }) => [styles.fab, { backgroundColor: glass, borderColor: glassLine }, pressed && { transform: [{ scale: 0.94 }] }]}
+          style={({ pressed }) => [styles.fab, { backgroundColor: pressed ? colors.primaryPressed : colors.primary, shadowColor: colors.primary }, pressed && { transform: [{ scale: 0.94 }] }]}
         >
-          <Icon name={fab.icon} size={24} color={colors.text} />
+          <Icon name={fab.icon} size={24} color={colors.onPrimary} />
         </Pressable> : null}
       </View>
 
@@ -128,37 +138,49 @@ export const GlassTabBar = ({ state, navigation }: BottomTabBarProps) => {
 };
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 16, paddingTop: 8 },
+  wrap: { paddingHorizontal: 14, paddingTop: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   bar: {
     flex: 1,
-    height: 64,
-    borderRadius: 32,
+    height: 62,
+    borderRadius: 24,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     ...Platform.select({
-      ios: { shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 17, shadowOffset: { width: 0, height: 12 } },
-      android: { elevation: 10 },
-      default: { boxShadow: "0 12px 34px rgba(0,0,0,0.22)" } as object,
+      ios: { shadowColor: "#1e2d6e", shadowOpacity: 0.14, shadowRadius: 15, shadowOffset: { width: 0, height: 10 } },
+      android: { elevation: 6 },
+      default: { boxShadow: "0 10px 30px rgba(30,45,110,0.14)" } as object,
     }),
   },
-  tab: { flex: 1, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", gap: 2 },
-  label: { fontSize: 10, fontFamily: "PlusJakartaSans_700Bold" },
-  badge: { position: "absolute", top: 6, left: "50%", marginLeft: 7, minWidth: 15, height: 15, paddingHorizontal: 4, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  badgeText: { fontSize: 9.5, lineHeight: 12, fontFamily: "PlusJakartaSans_800ExtraBold" },
+  tab: { flex: 1, height: 56, alignItems: "center", justifyContent: "center", gap: 3, minWidth: 0 },
+  iconPill: { width: 38, height: 38, borderRadius: 19, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 10, lineHeight: 13, fontFamily: "PlusJakartaSans_600SemiBold" },
+  labelActive: { fontFamily: "PlusJakartaSans_800ExtraBold" },
+  badge: {
+    position: "absolute",
+    top: -3,
+    left: 27,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { fontSize: 9, lineHeight: 11, fontFamily: "PlusJakartaSans_800ExtraBold" },
   fab: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1,
+    width: 56,
+    height: 56,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     ...Platform.select({
-      ios: { shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 17, shadowOffset: { width: 0, height: 12 } },
-      android: { elevation: 10 },
-      default: { boxShadow: "0 12px 34px rgba(0,0,0,0.22)" } as object,
+      ios: { shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } },
+      android: { elevation: 6 },
+      default: { boxShadow: "0 8px 22px rgba(37,73,214,0.35)" } as object,
     }),
   },
 });

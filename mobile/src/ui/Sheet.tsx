@@ -33,7 +33,7 @@ export const Sheet = ({
     <Modal transparent visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Close" />
-        <View style={[styles.panel, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
+        <View style={[styles.panel, { backgroundColor: colors.modal, paddingBottom: Math.max(insets.bottom, 12) + 14 }]}>
           <Grabber />
           <View style={styles.head}>
             <Text variant="title" style={styles.title}>

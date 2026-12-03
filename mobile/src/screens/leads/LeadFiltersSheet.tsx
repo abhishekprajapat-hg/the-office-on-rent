@@ -109,7 +109,7 @@ export const LeadFiltersSheet = ({
   return (
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.backdrop, { backgroundColor: colors.overlay, paddingTop: insets.top + 44 }]}>
-        <View style={[styles.panel, { backgroundColor: colors.surface }]}>
+        <View style={[styles.panel, { backgroundColor: colors.modal }]}>
           <Grabber />
           <View style={styles.head}>
             <Text variant="title" style={styles.title}>

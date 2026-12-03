@@ -69,7 +69,7 @@ export const DateTimeField = ({ label, value, onChange, mode = "datetime", minim
   const iosModal = (
         <Modal transparent visible={iosOpen} animationType={reduceMotion ? "none" : "fade"} onRequestClose={() => setIosOpen(false)}>
           <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={() => setIosOpen(false)}>
-            <Pressable style={[styles.sheet, { backgroundColor: colors.surface }]}>
+            <Pressable style={[styles.sheet, { backgroundColor: colors.modal }]}>
               <DateTimePicker
                 value={draft}
                 mode={mode}
@@ -123,7 +123,7 @@ export const DateTimeField = ({ label, value, onChange, mode = "datetime", minim
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${tileValue}`}
           onPress={Platform.OS === "web" ? undefined : open}
-          style={[styles.tile, { backgroundColor: colors.bg }]}
+          style={[styles.tile, { backgroundColor: colors.field }]}
         >
           <Text variant="tiny" color="faint" style={styles.tileLabel}>
             {label.toUpperCase()}
@@ -146,7 +146,7 @@ export const DateTimeField = ({ label, value, onChange, mode = "datetime", minim
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${rowValue}`}
           onPress={Platform.OS === "web" ? undefined : open}
-          style={[styles.row, { backgroundColor: colors.bg }]}
+          style={[styles.row, { backgroundColor: colors.field }]}
         >
           <Icon name={icon} size={18} color={colors.primary} />
           <Text variant="body" color="muted" style={[styles.flex, styles.rowLabel]}>
@@ -169,7 +169,7 @@ export const DateTimeField = ({ label, value, onChange, mode = "datetime", minim
         <Text variant="smallStrong" color="muted">
           {label}
         </Text>
-        <View style={[styles.box, { borderColor: colors.border, backgroundColor: colors.bg }]}>
+        <View style={[styles.box, { borderColor: colors.border, backgroundColor: colors.field }]}>
           <Icon name={icon} size={18} color={colors.textFaint} />
           {webInput(false)}
         </View>
@@ -186,7 +186,7 @@ export const DateTimeField = ({ label, value, onChange, mode = "datetime", minim
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${display}`}
         onPress={open}
-        style={[styles.box, { borderColor: colors.border, backgroundColor: colors.bg }]}
+        style={[styles.box, { borderColor: colors.border, backgroundColor: colors.field }]}
       >
         <Icon name="calendar-outline" size={18} color={value ? colors.primary : colors.textFaint} />
         <Text variant="body" color={value ? "text" : "faint"} style={styles.flex}>

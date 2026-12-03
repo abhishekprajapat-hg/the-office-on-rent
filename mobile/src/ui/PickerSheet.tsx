@@ -54,7 +54,7 @@ export const PickerSheet = ({
   return (
     <Modal transparent visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={onClose}>
       <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Close">
-        <Pressable style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 18 }]}>
+        <Pressable style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: insets.bottom + 18 }]}>
           <Grabber />
           <View style={styles.head}>
             <Text variant="title" style={styles.title}>
@@ -82,7 +82,7 @@ export const PickerSheet = ({
                     onPick(item.key);
                     onClose();
                   }}
-                  style={[styles.row, index > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
+                  style={[styles.row, index > 0 && { borderTopWidth: 1, borderTopColor: colors.divider }]}
                 >
                   {item.avatar !== false ? <Avatar name={item.label} size={38} /> : null}
                   <View style={styles.flex}>
@@ -95,8 +95,8 @@ export const PickerSheet = ({
                       </Text>
                     ) : null}
                   </View>
-                  <View style={[styles.radio, { borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : colors.surface }]}>
-                    {on ? <View style={[styles.radioDot, { backgroundColor: colors.surface }]} /> : null}
+                  <View style={[styles.radio, { borderColor: on ? colors.primary : colors.textFaint, backgroundColor: on ? colors.primary : "transparent" }]}>
+                    {on ? <View style={[styles.radioDot, { backgroundColor: colors.onPrimary }]} /> : null}
                   </View>
                 </Pressable>
               );

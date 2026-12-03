@@ -1,4 +1,4 @@
-import type { Palette } from "./tokens";
+import type { Palette, WallBlob } from "./tokens";
 
 /*
  * Colour themes and high contrast (web SystemSettings: "Colour theme",
@@ -54,9 +54,50 @@ const contrastPart = (scheme: "light" | "dark"): Partial<Palette> =>
     ? { textMuted: "#2f3752", textFaint: "#4f5875", border: "#aeb7cc", track: "#d5dbe8" }
     : { textMuted: "#d4d9ea", textFaint: "#a9b1c9", border: "#4c5779", track: "#38415f" };
 
+/* The stock blue scale (web index.css --blue-50 … --blue-950). */
+const CLASSIC = ["#eef3ff", "#dde6ff", "#bcd0ff", "#8fb0ff", "#5c87fb", "#3a63f0", "#2549d6", "#1c37ab", "#1a3088", "#182a6d", "#101c4a"];
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const rgba = (hex: string, alpha = 1) => `rgba(${rgb(hex).join(", ")}, ${alpha})`;
+/* CSS color-mix(in srgb, a p%, b). */
+const mix = (a: string, b: string, p: number) => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return `#${x.map((v, i) => Math.round(v * p + y[i] * (1 - p)).toString(16).padStart(2, "0")).join("")}`;
+};
+
+/*
+ * The web's --g-wall, built from the accent's scale like the web does (its
+ * --blue-* follow the picked accent). Listed top layer first, as in CSS.
+ */
+export const wallFor = (scheme: "light" | "dark", accent: AccentId): { wallBase: string; wallBlobs: WallBlob[] } => {
+  const s = accent === "classic" ? CLASSIC : SCALES[accent];
+  if (scheme === "light") {
+    return {
+      wallBase: mix(s[1], "#f4f6fb", 0.55),
+      wallBlobs: [
+        { x: 0.08, y: 0.12, r: 0.42, color: rgba(s[2]) },
+        { x: 0.88, y: 0.06, r: 0.38, color: rgba(s[1]) },
+        { x: 0.72, y: 0.92, r: 0.42, color: rgba(s[2], 0.75) },
+        { x: 0.18, y: 0.95, r: 0.38, color: rgba(s[1]) },
+        { x: 0.5, y: 0.45, r: 0.6, color: rgba(s[0]) },
+      ],
+    };
+  }
+  return {
+    wallBase: mix(s[10], "#05070e", 0.35),
+    wallBlobs: [
+      { x: 0.08, y: 0.12, r: 0.42, color: rgba(s[8]) },
+      { x: 0.88, y: 0.06, r: 0.38, color: rgba(s[9]) },
+      { x: 0.72, y: 0.92, r: 0.42, color: rgba(s[9], 0.85) },
+      { x: 0.18, y: 0.95, r: 0.36, color: rgba(s[10]) },
+    ],
+  };
+};
+
 /* base is the stock light or dark palette for the scheme. */
 export const buildPalette = (base: Palette, scheme: "light" | "dark", accent: AccentId = "classic", highContrast = false): Palette => ({
   ...base,
+  ...wallFor(scheme, accent),
   ...accentPart(scheme, accent),
   ...(highContrast ? contrastPart(scheme) : {}),
 });

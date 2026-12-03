@@ -25,8 +25,8 @@ export const ActionSheet = ({
   return (
     <Modal transparent visible={visible} animationType={reduceMotion ? "none" : "fade"} onRequestClose={onClose}>
       <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} accessibilityLabel="Close menu">
-        <Pressable style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + space.lg }]}>
-          <View style={[styles.grabber, { backgroundColor: colors.border }]} />
+        <Pressable style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: insets.bottom + space.lg }]}>
+          <View style={[styles.grabber, { backgroundColor: colors.track }]} />
           {title ? (
             <Text variant="smallStrong" color="muted" style={styles.title}>
               {title}

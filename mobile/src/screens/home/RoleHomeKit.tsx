@@ -1,4 +1,5 @@
 import React from "react";
+import { DailyReportNudge } from "../../components/DailyReportNudge";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -140,6 +141,7 @@ export const RoleHome = ({
 
         <OfflineBanner inset={false} />
         {visibleHero ? <Hero spec={visibleHero} /> : loading ? <View style={[styles.heroLoading, { backgroundColor: colors.hero }]}><ActivityIndicator color="#fff" /></View> : null}
+        <DailyReportNudge />
 
         {visibleActions.length ? (
           <View style={styles.actions}>

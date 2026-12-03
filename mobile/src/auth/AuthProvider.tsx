@@ -32,15 +32,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [sessionExpired, setSessionExpired] = useState(false);
   const accessRequest = useRef(0);
 
+  /*
+   * Re-reads page access. The current access stays in place until the new copy
+   * arrives: clearing it first made every page-gated screen drop out of the
+   * navigator for a moment, so coming back from the camera, the photo library
+   * or the file picker (which background the app and refresh access on return)
+   * threw the person back to Home mid-attachment. A failed refresh keeps the
+   * access already held; sign-out and an expired session clear it themselves.
+   */
   const refreshAccess = useCallback(async () => {
     const request = ++accessRequest.current;
     setAccessLoading(true);
-    setAccess(null);
     try {
       const next = await getMyAccess();
       if (request === accessRequest.current) setAccess(next);
     } catch {
-      if (request === accessRequest.current) setAccess(null);
+      // Keep what we had (offline, a slow line); a first load simply stays empty.
     } finally {
       if (request === accessRequest.current) setAccessLoading(false);
     }

@@ -13,31 +13,27 @@ const mongoose = require("mongoose");
  * push service then answers 404/410. `sendToUser` deletes those as it finds
  * them, which is the only cleanup this collection gets or needs.
  *
- * Two kinds live here. WEB is a browser Push API subscription and carries the
- * encryption keys web-push needs. EXPO is a native device registered through
- * Expo, whose token is itself the address and needs no keys - so `keys` is
- * required for WEB only. Everything else about a row is the same either way,
- * which is why they share a collection rather than forking the send path in
- * two.
+ * WEB subscriptions carry browser encryption keys. EXPO and FCM subscriptions
+ * carry native device tokens and need no browser keys.
  */
-// Expo tokens carry no encryption keys, so the requirement is conditional.
+// Native tokens carry no browser encryption keys, so the requirement is conditional.
 // Under findOneAndUpdate({ runValidators: true }) - how /push/subscribe saves -
 // `this` is the Query, not the document, so `this.kind` is undefined and every
-// Expo registration failed validation. Read the kind from the update instead.
+// Native registration failed validation. Read the kind from the update instead.
 function requiredForWeb() {
   if (this instanceof mongoose.Query) {
     const update = this.getUpdate() || {};
-    return (update.$set?.kind ?? update.kind) !== "EXPO";
+    return !["EXPO", "FCM"].includes(update.$set?.kind ?? update.kind);
   }
-  return this.kind !== "EXPO";
+  return !["EXPO", "FCM"].includes(this.kind);
 }
 
 const schema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", required: true, index: true },
-    kind: { type: String, enum: ["WEB", "EXPO"], default: "WEB", index: true },
-    // For WEB this is the push service endpoint; for EXPO, the device token.
+    kind: { type: String, enum: ["WEB", "EXPO", "FCM"], default: "WEB", index: true },
+    // For WEB this is the push service endpoint; for EXPO/FCM, the device token.
     endpoint: { type: String, required: true, unique: true },
     keys: {
       p256dh: { type: String, required: requiredForWeb },

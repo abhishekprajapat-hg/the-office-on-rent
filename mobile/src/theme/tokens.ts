@@ -3,14 +3,35 @@
  * useTheme() and everything else (spacing, radii, type) straight from here,
  * so a palette change never means hunting through screens.
  *
- * v3 design (Claude Design, Oct 2026): white + #2549d6, Plus Jakarta Sans,
- * JetBrains Mono for times and money, rounded-square tiles, pill tab bar.
+ * v4 (Dec 2026): the web's "CRM Web Glass" look (frontend/src/styles/glass.css)
+ * on the phone - a soft blue wallpaper, see-through glass cards with a white
+ * hairline, #2549d6, Plus Jakarta Sans, JetBrains Mono for times and money.
+ * The glass values are the web's --g-* tokens, one for one.
  */
 
+/* One soft radial patch of the wallpaper: centre (fractions of the screen), radius (fraction of its diagonal). */
+export type WallBlob = { x: number; y: number; r: number; color: string };
+
 export type Palette = {
+  /* Screen background: transparent, the wallpaper shows through (ui/Wallpaper). */
   bg: string;
+  /* The wallpaper's solid base colour and its radial patches (web --g-wall). */
+  wallBase: string;
+  wallBlobs: WallBlob[];
+  /* A glass card (web --g-glass). */
   surface: string;
+  /* Lighter glass: pressed rows, secondary fills (web --g-glass2). */
   surfaceAlt: string;
+  /* Brighter glass: the active segment, floating bars (web --g-glassHi). */
+  glassHi: string;
+  /* Text inputs and dropdown boxes (web inputs: --g-glass2). */
+  field: string;
+  /* Sheets, dialogs and pinned footers, nearly opaque (web --g-modal). */
+  modal: string;
+  /* Hairlines between rows inside a card (web --g-div). */
+  divider: string;
+  /* Card and button shadow tint (web --g-shadow / --g-bglow). */
+  shadow: string;
   /* Unfilled bars, rings and segmented-control tracks. */
   track: string;
   border: string;
@@ -42,62 +63,76 @@ export type Palette = {
 };
 
 export const light: Palette = {
-  bg: "#f5f7fb",
-  surface: "#ffffff",
-  surfaceAlt: "#eef1f6",
-  track: "#e9edf6",
-  border: "#e4e8f1",
+  bg: "transparent",
+  wallBase: "#e7edfd",
+  wallBlobs: [],
+  surface: "rgba(255, 255, 255, 0.52)",
+  surfaceAlt: "rgba(255, 255, 255, 0.38)",
+  glassHi: "rgba(255, 255, 255, 0.78)",
+  field: "rgba(255, 255, 255, 0.45)",
+  modal: "rgba(249, 251, 255, 0.97)",
+  divider: "rgba(14, 22, 48, 0.08)",
+  shadow: "rgba(30, 45, 110, 1)",
+  track: "rgba(14, 22, 48, 0.07)",
+  border: "rgba(255, 255, 255, 0.75)",
   text: "#0e1630",
-  textMuted: "#5a6380",
-  textFaint: "#98a0b8",
+  textMuted: "#55607e",
+  textFaint: "#8c95b0",
   primary: "#2549d6",
-  primaryPressed: "#1b37a6",
-  primarySoft: "#eaeefc",
+  primaryPressed: "#1c37ab",
+  primarySoft: "rgba(37, 73, 214, 0.12)",
   onPrimary: "#ffffff",
   onPrimaryMuted: "#c9d4fb",
   hero: "#2549d6",
   ink: "#0e1630",
   onInk: "#ffffff",
-  danger: "#d0392b",
-  dangerSoft: "#fdecea",
-  warning: "#b86e00",
-  warningSoft: "#fdf2de",
+  danger: "#c9352a",
+  dangerSoft: "rgba(208, 57, 43, 0.12)",
+  warning: "#a96400",
+  warningSoft: "rgba(220, 140, 20, 0.16)",
   info: "#2549d6",
-  infoSoft: "#eaeefc",
-  success: "#12925f",
-  successSoft: "#e3f5ec",
-  violet: "#7a4fd8",
-  violetSoft: "#f1ebfd",
-  overlay: "rgba(14, 22, 48, 0.45)",
+  infoSoft: "rgba(37, 73, 214, 0.12)",
+  success: "#0f8a59",
+  successSoft: "rgba(18, 146, 95, 0.13)",
+  violet: "#7044d6",
+  violetSoft: "rgba(122, 79, 216, 0.13)",
+  overlay: "rgba(14, 22, 48, 0.40)",
 };
 
 export const dark: Palette = {
-  bg: "#0b1020",
-  surface: "#141a2e",
-  surfaceAlt: "#1b2238",
-  track: "#232b45",
-  border: "#262e48",
-  text: "#e9edf8",
-  textMuted: "#a3abc4",
+  bg: "transparent",
+  wallBase: "#090e23",
+  wallBlobs: [],
+  surface: "rgba(22, 28, 48, 0.50)",
+  surfaceAlt: "rgba(60, 72, 110, 0.30)",
+  glassHi: "rgba(60, 72, 110, 0.55)",
+  field: "rgba(22, 28, 48, 0.40)",
+  modal: "rgba(18, 23, 40, 0.97)",
+  divider: "rgba(255, 255, 255, 0.08)",
+  shadow: "rgba(0, 0, 0, 1)",
+  track: "rgba(255, 255, 255, 0.08)",
+  border: "rgba(255, 255, 255, 0.10)",
+  text: "#eef1fa",
+  textMuted: "#a3acc8",
   textFaint: "#6c7593",
-  primary: "#5b7cfa",
-  primaryPressed: "#4766e6",
-  primarySoft: "#1a2450",
+  primary: "#5c87fb",
+  primaryPressed: "#3a63f0",
+  primarySoft: "rgba(92, 135, 251, 0.18)",
   onPrimary: "#ffffff",
   onPrimaryMuted: "#c9d4fb",
-  hero: "#2440b8",
-  ink: "#e9edf8",
+  hero: "#2549d6",
+  ink: "#eef1fa",
   onInk: "#0b1020",
-  danger: "#f06b5e",
-  dangerSoft: "#3a1916",
-  warning: "#f0b13c",
-  warningSoft: "#3a2c10",
-  info: "#5b7cfa",
-  infoSoft: "#1a2450",
-  success: "#2fc48a",
-  successSoft: "#12321f",
-  violet: "#a585f0",
-  violetSoft: "#2a1f48",
+  danger: "#ff7a6e",
+  dangerSoft: "rgba(255, 107, 94, 0.15)",
+  warning: "#f5b543",
+  warningSoft: "rgba(245, 181, 67, 0.15)",
+  info: "#5c87fb",
+  infoSoft: "rgba(92, 135, 251, 0.18)",
+  success: "#3ccf91",
+  successSoft: "rgba(60, 207, 145, 0.15)",
+  violet: "#b39bff",
+  violetSoft: "rgba(169, 139, 240, 0.17)",
   overlay: "rgba(0, 0, 0, 0.6)",
 };
 
@@ -106,7 +141,16 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
 /* Gutter used by every screen in the design (14px). */
 export const gutter = 14;
 
-export const radius = { sm: 10, md: 14, lg: 18, xl: 22, sheet: 26, pill: 999 } as const;
+/* Web glass geometry: cards 22, inner boxes 18, fields 14, sheets 24. */
+export const radius = { sm: 10, md: 14, lg: 18, xl: 22, sheet: 24, pill: 999 } as const;
+
+/* The web's card shadow (0 10px 30px), tinted with the palette's shadow colour. iOS only: Android draws elevation through glass. */
+export const glassShadow = (c: Palette, strength = 0.1) => ({
+  shadowColor: c.shadow,
+  shadowOpacity: strength,
+  shadowRadius: 15,
+  shadowOffset: { width: 0, height: 10 },
+});
 
 export const font = {
   regular: "PlusJakartaSans_400Regular",
@@ -155,6 +199,6 @@ export const toneColors = (c: Palette, tone: Tone) => {
     case "violet":
       return { fg: c.violet, bg: c.violetSoft };
     default:
-      return { fg: c.textMuted, bg: c.surfaceAlt };
+      return { fg: c.textMuted, bg: c.track };
   }
 };

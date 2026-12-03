@@ -345,3 +345,8 @@ test("push notifications open the right screen", () => {
   assert.equal(pushRoute({ url: "/" }), "");
   assert.equal(pushRoute(null), "");
 });
+
+test("a new lead's name needs a letter (14 Nov 2026)", () => {
+  assert.equal(Boolean(validateNewLead({ name: "55440", phone: "98765 43210", email: "" }).name), true);
+  assert.deepEqual(validateNewLead({ name: "राहुल", phone: "98765 43210", email: "" }), {});
+});

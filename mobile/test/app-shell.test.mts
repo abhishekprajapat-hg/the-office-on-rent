@@ -29,6 +29,7 @@ test("failures map to the right status page", () => {
 test("push registration problems say what to fix", () => {
   assert.match(pushProblem("Default FirebaseApp is not initialized in this process com.theofficeonrent.crm"), /google-services\.json/);
   assert.match(pushProblem("Fetching the token failed: java.io.IOException: FIS_AUTH_ERROR FCM"), /Firebase/);
+  assert.match(pushProblem("Android push is not configured on this server"), /server isn't ready/);
   assert.match(pushProblem("No 'projectId' found"), /project id/);
   assert.match(pushProblem("Network Error"), /reach the server/);
   assert.match(pushProblem("something odd"), /something odd/);

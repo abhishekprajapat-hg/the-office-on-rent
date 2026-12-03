@@ -11,8 +11,16 @@ node_modules
 dist
 dist-ssr
 *.local
-backend/.env
-frontend/.env
+# Secrets: never commit a .env file from any folder (a server/.env with a
+# MongoDB password once reached GitHub). Only the *.example templates and the
+# secret-free frontend dev settings are tracked.
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+!frontend/.env.development
 backend/.mongo-data/
 backend/.mongo-log/
 backend/.local-db-backups/

@@ -117,7 +117,7 @@ const SelectBox = ({
         onPress={onPress}
         style={({ pressed }) => [
           styles.box,
-          { backgroundColor: colors.bg, borderColor: error ? colors.danger : colors.border, opacity: disabled ? 0.55 : pressed ? 0.8 : 1 },
+          { backgroundColor: colors.field, borderColor: error ? colors.danger : colors.border, opacity: disabled ? 0.55 : pressed ? 0.8 : 1 },
         ]}
       >
         {icon ? <Icon name={icon} size={18} color={colors.textMuted} /> : null}
@@ -182,7 +182,7 @@ const OptionSheet = <T extends string>({
   return (
     <Modal transparent visible={visible} animationType={reduceMotion ? "none" : "slide"} onRequestClose={close} statusBarTranslucent>
       <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={close} accessibilityLabel="Close">
-        <Pressable style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 16 }]}>
+        <Pressable style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: insets.bottom + 16 }]}>
           <Grabber />
           <View style={styles.head}>
             <Text variant="title" style={styles.flex}>
@@ -197,7 +197,7 @@ const OptionSheet = <T extends string>({
             ) : null}
           </View>
           {searchable ? (
-            <View style={[styles.search, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+            <View style={[styles.search, { backgroundColor: colors.surfaceAlt, borderColor: colors.divider }]}>
               <Icon name="search" size={16} color={colors.textFaint} />
               <TextInput
                 value={query}
@@ -220,7 +220,7 @@ const OptionSheet = <T extends string>({
                   onPress={() => onPick(option.key)}
                   style={({ pressed }) => [
                     styles.option,
-                    index > 0 && { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+                    index > 0 && { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth },
                     pressed && { backgroundColor: colors.surfaceAlt },
                   ]}
                 >
@@ -238,7 +238,7 @@ const OptionSheet = <T extends string>({
                   <Icon
                     name={multiple ? (selected ? "checkbox" : "square-outline") : selected ? "checkmark-circle" : "ellipse-outline"}
                     size={21}
-                    color={selected ? colors.primary : colors.border}
+                    color={selected ? colors.primary : colors.textFaint}
                   />
                 </Pressable>
               );

@@ -119,7 +119,7 @@ export const FooterBar = ({ children }: { children: React.ReactNode }) => {
     <View
       style={[
         styles.footer,
-        { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) + 8 },
+        { backgroundColor: colors.modal, borderTopColor: colors.divider, paddingBottom: Math.max(insets.bottom, 12) + 8 },
       ]}
     >
       {children}
@@ -151,7 +151,7 @@ export const HeaderButton = ({
         styles.headerButton,
         solid
           ? { backgroundColor: pressed ? colors.primaryPressed : colors.primary }
-          : { backgroundColor: pressed ? colors.surfaceAlt : colors.surface, borderColor: colors.border, borderWidth: 1 },
+          : { backgroundColor: pressed ? colors.glassHi : colors.surfaceAlt, borderColor: colors.border, borderWidth: 1 },
       ]}
     >
       <Icon name={icon} size={solid ? 24 : 20} color={solid ? colors.onPrimary : colors.primary} />

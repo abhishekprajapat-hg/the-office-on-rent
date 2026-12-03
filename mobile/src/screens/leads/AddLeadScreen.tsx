@@ -7,7 +7,7 @@ import { errorMessage } from "../../api/client";
 import { createLead } from "../../api/leads";
 import { validateNewLead } from "../../lib/leadForm";
 import type { RootScreenProps } from "../../navigation/types";
-import { Body, Field, Icon, InlineError, Select, Text } from "../../ui";
+import { Body, Button, Field, Icon, InlineError, Select, Text } from "../../ui";
 
 const SOURCES = [
   { key: "DIRECT_CALL", label: "Direct call" },
@@ -36,6 +36,8 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server names the lead a duplicate number belongs to; offer to open it.
+  const [existing, setExisting] = useState<{ id: string; name: string } | null>(null);
   const phoneRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
   const cityRef = useRef<TextInput>(null);
@@ -48,6 +50,7 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
     if (Object.keys(errors).length) return;
     setSaving(true);
     setError(null);
+    setExisting(null);
     try {
       const lead = await createLead({
         name: form.name.trim(),
@@ -67,6 +70,8 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
       });
     } catch (err) {
       setError(errorMessage(err));
+      const existingId = (err as { response?: { data?: { existingLeadId?: string } } })?.response?.data?.existingLeadId;
+      if (existingId) setExisting({ id: String(existingId), name: form.name.trim() });
       setSaving(false);
     }
   };
@@ -152,7 +157,7 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
           <Text variant="smallStrong" color="muted" style={styles.label}>
             Source
           </Text>
-          <Pressable onPress={() => setPickingSource(true)} style={[styles.select, { backgroundColor: colors.bg, borderColor: colors.border }]} accessibilityRole="button">
+          <Pressable onPress={() => setPickingSource(true)} style={[styles.select, { backgroundColor: colors.field, borderColor: colors.border }]} accessibilityRole="button">
             <Text variant="body" color={sourceLabel ? colors.text : colors.textFaint} style={styles.selectText}>
               {sourceLabel || "Where did it come from?"}
             </Text>
@@ -171,6 +176,9 @@ export const AddLeadScreen = ({ navigation }: RootScreenProps<"AddLead">) => {
           />
         </View>
         <InlineError message={error} />
+        {existing ? (
+          <Button label="Open the existing lead" icon="open-outline" variant="secondary" onPress={() => navigation.replace("LeadDetail", { leadId: existing.id })} />
+        ) : null}
       </Body>
       <PickerSheet
         visible={pickingSource}

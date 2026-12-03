@@ -38,7 +38,7 @@ const MORE: TabSpec = { name: "More", label: "More", icon: "grid" };
 
 const LEADS: TabSpec = { name: "Leads", label: "Leads", icon: "people" };
 const TASKS: TabSpec = { name: "Tasks", label: "Tasks", icon: "checkbox" };
-const ATTENDANCE: TabSpec = { name: "Attendance", label: "Attendance", icon: "finger-print" };
+const ATTENDANCE: TabSpec = { name: "Attendance", label: "Check in", icon: "finger-print" };
 
 /* The tabs each role gets, most used first (icons are the filled names; inactive uses "-outline"). */
 export const ROLE_TABS: Record<HomeKind, TabSpec[]> = {

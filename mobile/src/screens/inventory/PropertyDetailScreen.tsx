@@ -186,7 +186,7 @@ export const PropertyDetailScreen = ({ route, navigation }: RootScreenProps<"Pro
           ) : null}
         </View>
 
-        <View style={[styles.panel, { backgroundColor: colors.bg }]}>
+        <View style={[styles.panel, { backgroundColor: colors.surfaceAlt }]}>
           <View style={styles.gapSm}>
             <View style={styles.badges}>
               <Badge label={status.label} tone={status.tone} />

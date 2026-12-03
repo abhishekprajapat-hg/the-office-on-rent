@@ -115,8 +115,12 @@ export const NotificationBridge = () => {
   // Register this phone for server push once someone is signed in.
   useEffect(() => {
     if (!user || Platform.OS === "web") return;
-    if (settings.push) registerForPush().catch(() => {});
-    else unregisterPush().catch(() => {});
+    if (settings.push) {
+      registerForPush().catch(() => {});
+      const sub = Notifications.addPushTokenListener(() => registerForPush().catch(() => {}));
+      return () => sub.remove();
+    }
+    unregisterPush().catch(() => {});
   }, [user?.id, settings.push]);
 
   useEffect(() => {

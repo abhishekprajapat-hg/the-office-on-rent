@@ -45,9 +45,14 @@ export const TeamAttendanceScreen = ({ navigation }: RootScreenProps<"TeamAttend
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Pressable accessibilityRole="button" accessibilityLabel="Offices" hitSlop={8} onPress={() => navigation.navigate("Offices")}>
-          <Icon name="business-outline" size={20} color={colors.primary} />
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 16 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Holidays and half day" hitSlop={8} onPress={() => navigation.navigate("WorkCalendar")}>
+            <Icon name="calendar-clear-outline" size={20} color={colors.primary} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Offices" hitSlop={8} onPress={() => navigation.navigate("Offices")}>
+            <Icon name="business-outline" size={20} color={colors.primary} />
+          </Pressable>
+        </View>
       ),
     });
   }, [navigation, colors.primary]);

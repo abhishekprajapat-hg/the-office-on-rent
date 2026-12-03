@@ -4,6 +4,7 @@ const { protect } = require("../middleware/auth.middleware");
 const { requireCompanyContext } = require("../middleware/company.middleware");
 const { writeLimiter } = require("../middleware/rateLimit.middleware");
 const { isPushConfigured, getPublicKey, sendToUser } = require("../services/push.service");
+const { isFcmConfigured } = require("../services/fcm.service");
 const { replyFromNotification } = require("../controllers/chat.controller");
 
 /*
@@ -46,27 +47,25 @@ router.post("/subscribe", writeLimiter, async (req, res) => {
   try {
     const { endpoint, keys, kind, token } = req.body || {};
 
-    /*
-     * A native device registering through Expo.
-     *
-     * Expo's push service needs no server credentials, so this path must NOT be
-     * gated on VAPID being configured the way the browser path is - a server
-     * with no VAPID keys can still reach a phone through Expo.
-     *
-     * The token is the address, so it goes in `endpoint` and keeps the
-     * one-row-per-device key that already prevents duplicate deliveries.
-     */
-    if (String(kind || "").toUpperCase() === "EXPO") {
-      const expoToken = String(token || endpoint || "").trim();
-      if (!/^Expo(nent)?PushToken\[/.test(expoToken)) {
-        return res.status(400).json({ message: "A valid Expo push token is required" });
+    // Native tokens are the device address and do not use browser VAPID keys.
+    const nativeKind = String(kind || "").toUpperCase();
+    if (nativeKind === "EXPO" || nativeKind === "FCM") {
+      const nativeToken = String(token || endpoint || "").trim();
+      if (nativeKind === "FCM" && !isFcmConfigured()) {
+        return res.status(503).json({ message: "Android push is not configured on this server" });
+      }
+      const valid = nativeKind === "EXPO"
+        ? /^Expo(nent)?PushToken\[/.test(nativeToken)
+        : /^\S{20,4096}$/.test(nativeToken) && !nativeToken.startsWith("ExpoPushToken[");
+      if (!valid) {
+        return res.status(400).json({ message: `A valid ${nativeKind} push token is required` });
       }
 
-      const savedExpo = await Subscription.findOneAndUpdate(
-        { endpoint: expoToken },
+      const savedNative = await Subscription.findOneAndUpdate(
+        { endpoint: nativeToken },
         {
           $set: {
-            kind: "EXPO",
+            kind: nativeKind,
             userId: req.user._id,
             companyId: req.user.companyId,
             userAgent: String(req.headers["user-agent"] || "").slice(0, 400),
@@ -78,7 +77,7 @@ router.post("/subscribe", writeLimiter, async (req, res) => {
       );
       return res.json({
         message: "This device will now receive notifications",
-        subscriptionId: savedExpo._id,
+        subscriptionId: savedNative._id,
       });
     }
 

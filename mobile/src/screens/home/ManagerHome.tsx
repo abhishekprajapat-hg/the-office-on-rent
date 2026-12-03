@@ -93,12 +93,12 @@ export const ManagerHome = () => {
                 Hi, {firstName(user.name)}
               </Text>
             </View>
-            <ChatButton style={{ backgroundColor: colors.bg }} />
+            <ChatButton style={{ backgroundColor: colors.surfaceAlt }} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={unread ? `Notifications, ${unread} unread` : "Notifications"}
               onPress={() => navigation.navigate("Notifications")}
-              style={[styles.bell, { backgroundColor: colors.bg }]}
+              style={[styles.bell, { backgroundColor: colors.surfaceAlt }]}
             >
               <Icon name="notifications-outline" size={20} color={colors.text} />
               {unread ? <View style={[styles.dot, { backgroundColor: colors.warning }]} /> : null}

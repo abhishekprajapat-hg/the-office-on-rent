@@ -28,27 +28,25 @@ app version, 2.1.0 updates never reach 2.0.0 installs.
 
 ## Push notifications
 
-The server sends chat, task and approval alerts through Expo's push service.
-On Android that service runs on Firebase Cloud Messaging (FCM), and an app
-build without Firebase's config file can't get a push token at all, so no
-notification ever arrives. Settings → "This phone" shows whether this phone is
-registered, and the reason when it isn't. To set it up once:
+The server sends chat, task and approval alerts to Android through Firebase
+Cloud Messaging (FCM). The phone registers a native FCM token directly with
+the CRM backend. Android delivery does not depend on Expo account credentials.
+Settings → "This phone" shows registration status and errors.
 
-1. In the [Firebase console](https://console.firebase.google.com) create a
-   project (or use an existing one), add an Android app with the package
-   `com.theofficeonrent.crm`, and download `google-services.json`.
-2. Give the build the file: `eas env:create --name GOOGLE_SERVICES_JSON
-   --type file --value ./google-services.json --visibility secret` (or put the
-   file next to `app.config.js` for a local build). `app.config.js` passes it
-   on as `android.googleServicesFile`.
-3. Give Expo permission to send through FCM: Firebase console → Project
-   settings → Service accounts → "Generate new private key", then
-   `eas credentials` → Android → production → Google Service Account →
-   "Upload a Google Service Account Key (FCM V1)" with that JSON.
-4. Make a new build (`eas build -p android`) and install it. Expo Go can't
-   receive push notifications on Android, so test on the installed build.
+The Firebase project is `the-office-on-rent`, with Android package
+`com.theofficeonrent.crm`. Its public `google-services.json` is next to
+`app.config.js` and is picked up automatically for local builds. EAS builds
+can use `GOOGLE_SERVICES_JSON` as a file environment variable.
 
-iOS needs no extra file: `eas build -p ios` sets up the APNs key when asked.
+The backend needs a service account with the Firebase Cloud Messaging API
+Admin role. Set `FCM_SERVICE_ACCOUNT_FILE` to the absolute path of its private
+JSON key on the server. Keep that key out of Git and limit file access to the
+backend process user. Rebuild and install the app after the config and backend
+key are in place, then use Settings → "Send a test notification" on a phone.
+Expo Go cannot receive remote push notifications on Android.
+
+iOS continues to use Expo push and needs its APNs credentials configured by
+the owner of the Expo project.
 While the app is open, messages also show as an in-app banner over the
 socket connection, whether or not push is set up.
 

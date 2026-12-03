@@ -305,7 +305,7 @@ export const TaskDetailScreen = ({ route, navigation }: RootScreenProps<"TaskDet
           </View>
           {canManage ? (
             <>
-              <View style={[styles.tagInput, { borderColor: colors.border, backgroundColor: colors.bg }]}>
+              <View style={[styles.tagInput, { borderColor: colors.border, backgroundColor: colors.field }]}>
                 <Icon name="add" size={16} color={colors.textFaint} />
                 <TextInput
                   value={tagDraft}
@@ -553,7 +553,7 @@ export const TaskDetailScreen = ({ route, navigation }: RootScreenProps<"TaskDet
               placeholderTextColor={colors.textFaint}
               multiline
               maxLength={4000}
-              style={[styles.input, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]}
+              style={[styles.input, { backgroundColor: colors.field, borderColor: colors.border, color: colors.text }]}
             />
             <Pressable
               accessibilityRole="button"

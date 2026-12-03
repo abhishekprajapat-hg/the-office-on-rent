@@ -135,7 +135,7 @@ export const PersonLeadsScreen = ({ route, navigation }: RootScreenProps<"Person
         }}
       />
       {selected.length ? (
-        <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: insets.bottom + space.md }]}>
+        <View style={[styles.bar, { backgroundColor: colors.modal, borderTopColor: colors.divider, paddingBottom: insets.bottom + space.md }]}>
           <Text variant="bodyStrong" style={styles.flex}>
             {selected.length} selected
           </Text>
@@ -146,7 +146,7 @@ export const PersonLeadsScreen = ({ route, navigation }: RootScreenProps<"Person
 
       <Modal transparent visible={picking} animationType="fade" onRequestClose={() => setPicking(false)}>
         <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={() => setPicking(false)}>
-          <Pressable style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + space.lg }]}>
+          <Pressable style={[styles.sheet, { backgroundColor: colors.modal, paddingBottom: insets.bottom + space.lg }]}>
             <Text variant="heading" style={styles.sheetTitle}>
               Move {selected.length} lead{selected.length === 1 ? "" : "s"} to
             </Text>

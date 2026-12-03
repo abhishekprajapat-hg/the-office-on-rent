@@ -39,7 +39,7 @@ const CrashPage = ({ error, onRetry }: { error: Error; onRetry: () => void }) =>
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.page, { backgroundColor: colors.bg, paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
+    <View style={[styles.page, { backgroundColor: colors.wallBase, paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
       <StatusPage
         kind="error"
         title="Something went wrong"

@@ -24,6 +24,18 @@ export type RootStackParamList = {
   TaskDetail: { taskId: string };
   NewTask: { leadId?: string; leadName?: string; taskId?: string; assignTo?: string; lockAssignee?: boolean } | undefined;
   Leave: undefined;
+  DailyReport: undefined;
+  EnterpriseDashboard: undefined;
+  EnterpriseOffices: undefined;
+  EnterpriseTenants: undefined;
+  EnterpriseOwners: undefined;
+  EnterprisePayments: undefined;
+  EnterpriseReports: undefined;
+  EnterpriseOffice: { officeId: string };
+  EnterpriseParty: { partyId: string; kind: "OWNER" | "TENANT" };
+  WorkCalendar: undefined;
+  TeamReports: undefined;
+  DailyReportDetail: { reportId: string; name?: string };
   Profile: undefined;
   Inventory: undefined;
   PropertyDetail: { id: string };
@@ -52,7 +64,7 @@ export type RootStackParamList = {
   MemberAttendance: { userId: string; name?: string };
   Offices: undefined;
   LeadPool: undefined;
-  Contacts: undefined;
+  Contacts: { kind?: "OWNER" | "BROKER" } | undefined;
   Projects: undefined;
   ProjectDetail: { id: string };
   ProjectForm: { id?: string } | undefined;
