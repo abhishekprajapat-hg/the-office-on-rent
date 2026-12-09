@@ -40,6 +40,13 @@ const schema = new mongoose.Schema(
      * role out of all but Dashboard and Profile. A field nothing writes and
      * everything can trip over is worse than no field.
      */
+    /*
+     * Whether people on this role work sales leads (change request 2A, 9 Dec
+     * 2026). Off by default: a role is in the Pipeline's My Team, the assign and
+     * transfer lists and automatic assignment only once someone switches this
+     * on. See services/salesEligibility.service.js.
+     */
+    worksLeads: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },

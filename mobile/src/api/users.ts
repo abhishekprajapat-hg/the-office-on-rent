@@ -27,6 +27,13 @@ export type TeamUser = {
 
 /* Everyone the caller may see (their company for an admin, their team for a manager). */
 const pendingUsers = new Map<string, Promise<TeamUser[]>>();
+/*
+ * People who work sales leads - the server's one rule (change request 2A,
+ * backend services/salesEligibility.service.js). Use it for every list that
+ * hands out or shows leads per person: team pipeline, assign, transfer, filters.
+ */
+export const SALES_TEAM_QUERY = { crmAssignable: "true" } as const;
+
 export const listUsers = (params: Record<string, string | number> = {}) => {
   const query = { limit: 200, ...params };
   const key = JSON.stringify(query);

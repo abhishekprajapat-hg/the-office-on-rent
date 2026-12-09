@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { errorMessage } from "../../api/client";
 import { assignLead, listLeads } from "../../api/leads";
 import type { Lead } from "../../api/types";
-import { listUsers, type TeamUser } from "../../api/users";
+import { listUsers, type TeamUser, SALES_TEAM_QUERY } from "../../api/users";
 import { LeadRow } from "../../components/LeadRow";
 import { roleLabel } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
@@ -44,7 +44,7 @@ export const PersonLeadsScreen = ({ route, navigation }: RootScreenProps<"Person
   const openPicker = async () => {
     setPicking(true);
     if (!people.length) {
-      const users = await listUsers().catch(() => []);
+      const users = await listUsers(SALES_TEAM_QUERY).catch(() => []);
       setPeople(users.filter((user) => user.isActive !== false && TARGET_ROLES.includes(user.role) && user._id !== assignedTo).sort((a, b) => a.name.localeCompare(b.name)));
     }
   };

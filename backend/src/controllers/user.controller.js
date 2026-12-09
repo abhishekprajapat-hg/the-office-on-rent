@@ -41,6 +41,7 @@ const {
 } = require("../services/userAccessGuards.service");
 
 const { writeAuditLog } = require("../services/auditLog.service");
+const { salesEligibleUserFilter } = require("../services/salesEligibility.service");
 
 const LOCATION_ALLOWED_ROLES = [...EXECUTIVE_ROLES];
 const LOCATION_VIEWER_ROLES = [
@@ -69,6 +70,7 @@ const LEAD_STATUSES = [
   "REQUESTED",
   "CLOSED",
   "LOST",
+  "REQUIREMENT_FULFILLED",
 ];
 // Every role except Admin reports to a Manager; Managers report to an Admin.
 const TEAM_HIERARCHY_CHILD_ROLES = {
@@ -413,7 +415,7 @@ const buildProfilePerformanceSummary = async (userDoc) => {
                         $and: [
                           { $eq: [{ $type: "$nextFollowUp" }, "date"] },
                           { $lt: ["$nextFollowUp", todayStart] },
-                          { $not: [{ $in: ["$status", ["CLOSED", "LOST"]] }] },
+                          { $not: [{ $in: ["$status", ["CLOSED", "LOST", "REQUIREMENT_FULFILLED"]] }] },
                         ],
                       },
                       1,
@@ -966,10 +968,9 @@ exports.getUsers = async (req, res) => {
     let query = {};
 
     if (crmAssignableOnly) {
-      query = {
-        ...companyScope,
-        isActive: true,
-      };
+      // Only people who work sales leads (services/salesEligibility.service.js):
+      // the Pipeline's My Team, assign and transfer lists all read this.
+      query = await salesEligibleUserFilter(req.user.companyId);
     } else if (req.user.role === USER_ROLES.ADMIN) {
       query = companyScope;
     } else if (isManagementRole(req.user.role)) {
@@ -1889,7 +1890,7 @@ exports.updateUserByAdmin = async (req, res) => {
       const openAssignedLeads = await Lead.countDocuments({
         companyId: req.user.companyId,
         assignedTo: user._id,
-        status: { $nin: ["CLOSED", "LOST"] },
+        status: { $nin: ["CLOSED", "LOST", "REQUIREMENT_FULFILLED"] },
       });
       if (openAssignedLeads > 0) {
         return res.status(400).json({
@@ -2182,7 +2183,7 @@ exports.updateUserDesignation = async (req, res) => {
       const openAssignedLeads = await Lead.countDocuments({
         companyId: req.user.companyId,
         assignedTo: targetUser._id,
-        status: { $nin: ["CLOSED", "LOST"] },
+        status: { $nin: ["CLOSED", "LOST", "REQUIREMENT_FULFILLED"] },
       });
       if (openAssignedLeads > 0) {
         return res.status(400).json({

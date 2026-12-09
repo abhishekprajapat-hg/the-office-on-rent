@@ -69,7 +69,7 @@ exports.listRoles = async (req, res) => {
         .sort({ name: 1 })
         .lean(),
       CustomRole.find({ companyId, isActive: true })
-        .select("name description baseRole businessCategory")
+        .select("name description baseRole businessCategory worksLeads")
         .sort({ name: 1 })
         .lean(),
     ]);
@@ -112,6 +112,7 @@ exports.listRoles = async (req, res) => {
           baseRole: role.baseRole,
           baseRoleLabel: ROLE_LABELS[role.baseRole] || role.baseRole,
           businessCategory: role.businessCategory || "",
+          worksLeads: role.worksLeads === true,
           memberIds: roleMembers,
           memberCount: roleMembers.length,
         };

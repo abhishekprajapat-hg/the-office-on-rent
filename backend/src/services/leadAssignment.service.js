@@ -13,6 +13,7 @@ const {
   getAncestorByRoles,
   getDescendantExecutiveIds,
 } = require("./hierarchy.service");
+const { nonSalesCustomRoleIds } = require("./salesEligibility.service");
 
 const PIPELINE_STATUSES = [
   "NEW",
@@ -343,6 +344,9 @@ const autoAssignLead = async ({ lead, requester = null, performedBy = null }) =>
   if (resolvedCompanyId) {
     executiveQuery.companyId = resolvedCompanyId;
   }
+  // Custom roles not marked "Works sales leads" never get leads automatically.
+  const blockedCustomRoles = await nonSalesCustomRoleIds(resolvedCompanyId);
+  if (blockedCustomRoles.length) executiveQuery.customRoleId = { $nin: blockedCustomRoles };
 
   const activeExecutives = await User.find(executiveQuery)
     .select("_id name role roleType parentId companyId isActive createdAt lastAssignedAt profileImageUrl")
@@ -410,6 +414,7 @@ const autoAssignLead = async ({ lead, requester = null, performedBy = null }) =>
       isActive: true,
       ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
       roleType: { $in: [leadRoleType, "BOTH"] },
+      ...(blockedCustomRoles.length ? { customRoleId: { $nin: blockedCustomRoles } } : {}),
     })
       .select("_id name role roleType createdAt lastAssignedAt profileImageUrl")
       .sort({ createdAt: 1 })
@@ -463,6 +468,8 @@ const redistributePipelineLeads = async ({
 
   if (companyId) {
     query.companyId = companyId;
+    const blocked = await nonSalesCustomRoleIds(companyId);
+    if (blocked.length) query.customRoleId = { $nin: blocked };
   }
 
   if (Array.isArray(executiveIds) && executiveIds.length) {

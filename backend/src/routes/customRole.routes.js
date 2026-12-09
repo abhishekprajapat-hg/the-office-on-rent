@@ -55,7 +55,7 @@ router.get("/catalogue", (req, res) => {
 router.get("/", async (req, res) => {
   try {
     const roles = await CustomRole.find({ companyId: req.user.companyId, isActive: true })
-      .select("name baseRole businessCategory description")
+      .select("name baseRole businessCategory description worksLeads")
       .sort({ name: 1 })
       .lean();
     res.json({ roles });
@@ -88,6 +88,7 @@ router.post("/", writeLimiter, async (req, res) => {
       baseRole,
       businessCategory,
       description: String(req.body?.description || "").trim().slice(0, 300),
+      worksLeads: req.body?.worksLeads === true,
       companyId: req.user.companyId,
       createdBy: req.user._id,
     });
@@ -146,7 +147,16 @@ router.patch("/:roleId", writeLimiter, async (req, res) => {
 
     const role = await CustomRole.findOneAndUpdate(
       { _id: req.params.roleId, companyId: req.user.companyId },
-      { $set: { name, baseRole, businessCategory, updatedBy: req.user._id } },
+      {
+        $set: {
+          name,
+          baseRole,
+          businessCategory,
+          // Absent leaves the switch alone, like the category and base role.
+          ...(typeof req.body?.worksLeads === "boolean" ? { worksLeads: req.body.worksLeads } : {}),
+          updatedBy: req.user._id,
+        },
+      },
       { returnDocument: "after", runValidators: true },
     );
     if (!role) return res.status(404).json({ message: "Role not found" });

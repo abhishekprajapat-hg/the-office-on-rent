@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { listUsers, type TeamUser } from "../../api/users";
+import { listUsers, type TeamUser, SALES_TEAM_QUERY } from "../../api/users";
 import { DateTimeField } from "../../components/DateTimeField";
 import { isoDay } from "../../lib/attendanceState";
 import { filterError, type LeadFilters } from "../../lib/leadFilters";
@@ -78,7 +78,7 @@ export const LeadFiltersSheet = ({
 
   useEffect(() => {
     if (visible && canFilterAssignee && !people.length) {
-      listUsers()
+      listUsers(SALES_TEAM_QUERY)
         .then((users) => setPeople(users.filter((user) => user.isActive !== false && LEAD_ROLES.includes(user.role)).sort((a, b) => a.name.localeCompare(b.name))))
         .catch(() => {});
     }

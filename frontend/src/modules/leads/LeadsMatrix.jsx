@@ -39,6 +39,7 @@ import { runBulkUploadInBatches } from "./bulkUploadBatches";
 import PipelineCards from "./components/PipelineCards";
 import PipelineTable from "./components/PipelineTable";
 import PipelineTeam from "./components/PipelineTeam";
+import ExecutiveSynopsis from "./components/ExecutiveSynopsis";
 import PipelineToolbar from "./components/PipelineToolbar";
 import LeadFiltersFlyout from "./components/LeadFiltersFlyout";
 import { QUICK_FILTER_KEYS } from "./components/leadFilterConstants";
@@ -76,6 +77,7 @@ const LEAD_STATUSES = [
   "REQUESTED",
   "CLOSED",
   "LOST",
+  "REQUIREMENT_FULFILLED",
 ];
 const LEAD_STATUS_SET = new Set(["ALL", "TRANSFER", ...LEAD_STATUSES]);
 
@@ -2001,6 +2003,7 @@ const LeadsMatrix = () => {
   const userRoleType = getStoredUserRoleType();
   const canChooseLeadRoleType = userRole === "ADMIN" || userRoleType === "BOTH";
   const isExecutiveUser = EXECUTIVE_ROLES.includes(userRole);
+  const isCoworkingExecutive = isExecutiveUser && userRoleType === "COWORKING";
   const canAddLead =
     userRole === "ADMIN"
     || MANAGEMENT_ROLES.includes(userRole)
@@ -2521,7 +2524,7 @@ const LeadsMatrix = () => {
       const followUp = new Date(lead.nextFollowUp);
       if (Number.isNaN(followUp.getTime())) return;
       if (followUp >= today && followUp < tomorrow) todayCount += 1;
-      if (followUp < today && !["CLOSED", "LOST", "INVALID"].includes(String(lead?.status || "").toUpperCase())) overdue += 1;
+      if (followUp < today && !["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"].includes(String(lead?.status || "").toUpperCase())) overdue += 1;
     });
     return { total: leadPagination?.totalItems ?? leadPagination?.total ?? leadPagination?.totalCount ?? leads.length, today: todayCount, overdue, unassigned };
   }, [leadPagination, leads]);
@@ -2729,10 +2732,18 @@ const LeadsMatrix = () => {
     navigate(`${currentLeadRouteBase}/${resolvedLeadId}`);
   }, [currentLeadRouteBase, navigate]);
 
+  // Clicking a person on My Team opens their synopsis (change request 2B);
+  // from there "Open their leads" (or a status) filters the pipeline to them.
+  const [synopsisEmployee, setSynopsisEmployee] = useState(null);
   const handleOpenTeamEmployee = useCallback((employee) => {
+    if (String(employee?.id || employee?._id || "").trim()) setSynopsisEmployee(employee);
+  }, []);
+  const openEmployeeLeads = useCallback((employee, status = "") => {
     const employeeId = String(employee?.id || employee?._id || "").trim();
     if (!employeeId) return;
+    setSynopsisEmployee(null);
     setAdvancedFilters((previous) => ({ ...previous, assignedTo: employeeId }));
+    setStatusFilter(status || "ALL");
     setQuickFilter("");
     setView(PIPELINE_VIEWS.ALL);
   }, []);
@@ -4318,7 +4329,7 @@ const LeadsMatrix = () => {
             />
 
             <LeadsMatrixAlerts isDark={isDark} error={error} success={success} />
-            {(Object.values(advancedFilters).some(Boolean) || statusFilter !== "ALL" || propertySubtypeFilter) && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>{loading ? "Finding matching leads…" : `${leadPagination?.totalCount ?? leads.length} matching leads · ${filteredLeads.length} shown in this view`}</span><button type="button" className="font-medium text-blue-600 dark:text-blue-400" onClick={() => { setAdvancedFilters({}); setStatusFilter("ALL"); setPropertySubtypeFilter(""); }}>Clear all filters</button></div>}
+            {(Object.values(advancedFilters).some(Boolean) || statusFilter !== "ALL" || propertySubtypeFilter) && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>{loading ? "Finding matching leads…" : `${leadPagination?.totalCount ?? leads.length} matching leads · ${filteredLeads.length} shown in this view`}</span><span className="flex items-center gap-3">{canSeeTeam && advancedFilters.assignedTo && /^[a-f0-9]{24}$/i.test(String(advancedFilters.assignedTo)) ? <button type="button" className="font-medium text-blue-600 dark:text-blue-400" onClick={() => setSynopsisEmployee(executives.find((person) => String(person._id) === String(advancedFilters.assignedTo)) || { _id: advancedFilters.assignedTo, name: "Employee" })}>View their pipeline summary</button> : null}<button type="button" className="font-medium text-blue-600 dark:text-blue-400" onClick={() => { setAdvancedFilters({}); setStatusFilter("ALL"); setPropertySubtypeFilter(""); }}>Clear all filters</button></span></div>}
             <LeadFiltersFlyout
               isOpen={filtersFlyoutOpen}
               onClose={() => setFiltersFlyoutOpen(false)}
@@ -4349,6 +4360,14 @@ const LeadsMatrix = () => {
                   onOpenEmployee={handleOpenTeamEmployee}
                 />
               </div>
+            ) : null}
+
+            {synopsisEmployee ? (
+              <ExecutiveSynopsis
+                employee={synopsisEmployee}
+                onClose={() => setSynopsisEmployee(null)}
+                onOpenLeads={(status) => openEmployeeLeads(synopsisEmployee, status)}
+              />
             ) : null}
 
             {view !== PIPELINE_VIEWS.TEAM ? <div className="lg:rounded-xl lg:border lg:border-slate-200 lg:bg-white lg:dark:border-slate-700 lg:dark:bg-slate-900">
@@ -4415,6 +4434,7 @@ const LeadsMatrix = () => {
             availableInventoryTypes={availableLeadInventoryTypes}
             getInventoryLeadLabel={getInventoryLeadLabel}
             onInventorySelection={handleInventorySelection}
+            hideInventoryStep={isCoworkingExecutive}
             onClose={() => setIsAddModalOpen(false)}
             onSave={handleSaveLead}
             savingLead={savingLead}
@@ -4438,6 +4458,7 @@ const LeadsMatrix = () => {
             availableInventoryTypes={editLeadInventoryTypes}
             getInventoryLeadLabel={getInventoryLeadLabel}
             onInventorySelection={handleInventorySelection}
+            hideInventoryStep={isCoworkingExecutive}
             onClose={() => {
               setIsEditLeadModalOpen(false);
               setFormData(getDefaultFormDataForRoleType());

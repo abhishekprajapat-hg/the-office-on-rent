@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { errorMessage } from "../../api/client";
 import { assignLead, getLeadDetail } from "../../api/leads";
-import { listUsers } from "../../api/users";
+import { listUsers, SALES_TEAM_QUERY } from "../../api/users";
 import { useUser } from "../../auth/AuthProvider";
 import { roleLabel } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
@@ -20,7 +20,7 @@ export const TransferLeadScreen = ({ route, navigation }: RootScreenProps<"Trans
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { data, loading, error, refresh } = useQuery(async () => {
-    const [lead, users] = await Promise.all([getLeadDetail(leadId), listUsers()]);
+    const [lead, users] = await Promise.all([getLeadDetail(leadId), listUsers(SALES_TEAM_QUERY)]);
     if (!lead) throw new Error("This lead no longer exists.");
     return { lead, users };
   }, [leadId]);

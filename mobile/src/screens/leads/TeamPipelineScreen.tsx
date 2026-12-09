@@ -2,7 +2,7 @@ import React from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { api } from "../../api/client";
 import type { LeadSummary } from "../../api/types";
-import { listUsers } from "../../api/users";
+import { listUsers, SALES_TEAM_QUERY } from "../../api/users";
 import { roleLabel } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
 import type { RootScreenProps } from "../../navigation/types";
@@ -23,7 +23,7 @@ const summaryFor = async (assignedTo: string) => {
 export const TeamPipelineScreen = ({ navigation }: RootScreenProps<"TeamPipeline">) => {
   const { colors } = useTheme();
   const { data, loading, error, refreshing, refresh } = useQuery(async () => {
-    const people = (await listUsers()).filter((user) => user.isActive !== false && LEAD_ROLES.includes(user.role));
+    const people = (await listUsers(SALES_TEAM_QUERY)).filter((user) => user.isActive !== false && LEAD_ROLES.includes(user.role));
     const [rows, unassigned] = await Promise.all([
       Promise.all(people.map(async (person) => ({ person, summary: await summaryFor(person._id).catch(() => null) }))),
       summaryFor("UNASSIGNED").catch(() => null),

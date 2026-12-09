@@ -91,6 +91,13 @@ router.get(
   leadController.getLeadTeamSummary
 );
 
+// One person's pipeline synopsis: totals, worked-on and every status (change request 2B).
+router.get(
+  "/team-summary/:userId",
+  authMiddleware.protect,
+  leadController.getExecutiveSynopsis
+);
+
 // ======================================
 // TODAY FOLLOW UPS  ⚠️ MUST BE ABOVE :leadId routes
 // ======================================

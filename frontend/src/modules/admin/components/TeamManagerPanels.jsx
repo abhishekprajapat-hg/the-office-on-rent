@@ -170,6 +170,9 @@ export const UserFormPanel = ({
                 </select>
                 {selectedCustomRole && !newRole._id ? (
                   <span className="flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
+                    <span className={selectedCustomRole.worksLeads ? "font-semibold text-emerald-600" : ""}>
+                      {selectedCustomRole.worksLeads ? "Works sales leads" : "Not in sales lists"}
+                    </span>
                     {/* Edit and delete live here rather than in the list: a
                         select cannot hold buttons, and the role you want to
                         change is the one you just picked. */}
@@ -194,12 +197,28 @@ export const UserFormPanel = ({
                     maxLength={60}
                     className={fieldControlClass}
                   />
+                  {/* Change request 2A: only roles switched on here appear in the
+                      Pipeline's My Team, lead assignment and transfer lists. */}
+                  <label className="flex items-start gap-2 text-[12px] text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={newRole.worksLeads === true}
+                      onChange={(event) => setNewRole({ ...newRole, worksLeads: event.target.checked })}
+                      className="mt-0.5 h-4 w-4 rounded"
+                    />
+                    <span>
+                      <span className="font-semibold">Works sales leads</span>
+                      <span className="block text-[10.5px] text-slate-400">
+                        On: people with this role appear in My Team and can be assigned or transferred leads. Leave off for production, maintenance or site staff.
+                      </span>
+                    </span>
+                  </label>
                   {/* No "based on" picker: which built-in role this behaves
                       as is plumbing, and a name is the part being decided here.
                       What it reaches is set on the access screen right after. */}
                   <p className="text-[10.5px] text-slate-400">
                     {newRole._id
-                      ? "Renaming is all this changes; everyone already on the role keeps their access."
+                      ? "Renaming and this switch are all that change; everyone already on the role keeps their access."
                       : "You’ll set what this role can open right after the user is created."}
                   </p>
                   <div className="flex gap-2">

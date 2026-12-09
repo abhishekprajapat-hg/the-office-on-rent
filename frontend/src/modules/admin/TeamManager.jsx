@@ -192,7 +192,8 @@ const TeamManager = ({ theme = "light" }) => {
    * than at each use.
    */
   const [customRoles, setCustomRoles] = useState([]);
-  const [newRole, setNewRole] = useState({ _id: "", name: "" });
+  // worksLeads: change request 2A - people on the role appear in sales lists only when on.
+  const [newRole, setNewRole] = useState({ _id: "", name: "", worksLeads: false });
   const [creatingRole, setCreatingRole] = useState(false);
 
   /*
@@ -218,14 +219,14 @@ const TeamManager = ({ theme = "light" }) => {
        * role. "Renaming is all this changes" is the promise above the button.
        */
       const { role } = newRole._id
-        ? await updateCustomRole(newRole._id, { name: newRole.name })
-        : await createCustomRole({ name: newRole.name, businessCategory: formData.roleType });
+        ? await updateCustomRole(newRole._id, { name: newRole.name, worksLeads: newRole.worksLeads === true })
+        : await createCustomRole({ name: newRole.name, businessCategory: formData.roleType, worksLeads: newRole.worksLeads === true });
 
       setCustomRoles((current) => (newRole._id
         ? current.map((row) => (row._id === role._id ? role : row))
         : [...current, role]));
       setFormData((current) => ({ ...current, role: `custom:${role._id}`, reportingToId: "" }));
-      setNewRole({ _id: "", name: "" });
+      setNewRole({ _id: "", name: "", worksLeads: false });
     } catch (roleError) {
       setFormError(toErrorMessage(roleError, "Failed to create role"));
     } finally {
@@ -234,7 +235,7 @@ const TeamManager = ({ theme = "light" }) => {
   };
 
   const handleEditRole = (role) => {
-    setNewRole({ _id: role._id, name: role.name });
+    setNewRole({ _id: role._id, name: role.name, worksLeads: role.worksLeads === true });
     setFormError("");
   };
 
@@ -263,7 +264,7 @@ const TeamManager = ({ theme = "light" }) => {
   };
 
   const handleCancelRole = () => {
-    setNewRole({ _id: "", name: "" });
+    setNewRole({ _id: "", name: "", worksLeads: false });
     // Backing out of "+ Create new role…" needs a real role in its place;
     // backing out of renaming an existing one must leave the selection alone,
     // or Cancel silently turns the new hire into an Executive.

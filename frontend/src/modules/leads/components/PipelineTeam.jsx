@@ -26,14 +26,20 @@ const toMember = (source = {}) => ({
 });
 
 /*
+ * Only people who work sales leads are shown (change request 2A): `employees`
+ * comes from the sales-only list, and summary rows the server marks
+ * salesEligible: false are left out - their leads are reported in a note
+ * instead, so nothing quietly disappears.
+ *
  * One card per team member. Counts come from `summary` (GET /leads/team-summary,
  * every lead in scope) when it is available; `leads` (the loaded page only) is
  * a fallback if that request fails. Everyone on the team is listed, including
  * people with no leads yet, so the tab shows the whole team.
  */
 const PipelineTeam = ({ leads = [], summary = null, employees = [], search = "", loading = false, onOpenEmployee, className }) => {
-  const team = useMemo(() => {
+  const { team, outsideSales } = useMemo(() => {
     const byId = new Map();
+    const outside = { people: [], leads: 0 };
 
     employees.forEach((employee) => {
       const member = toMember(employee);
@@ -44,6 +50,12 @@ const PipelineTeam = ({ leads = [], summary = null, employees = [], search = "",
       summary.members.forEach((row) => {
         const id = String(row?.userId || "").trim();
         if (!id) return;
+        if (row.salesEligible === false) {
+          outside.people.push({ ...toMember({ ...row, _id: id }), count: Number(row.total || 0) });
+          outside.leads += Number(row.total || 0);
+          byId.delete(id);
+          return;
+        }
         const current = byId.get(id) || toMember({ ...row, _id: id });
         current.count = Number(row.total || 0);
         current.statuses = new Map(Object.entries(row.statuses || {}));
@@ -63,9 +75,10 @@ const PipelineTeam = ({ leads = [], summary = null, employees = [], search = "",
     }
 
     const needle = String(search || "").trim().toLowerCase();
-    return [...byId.values()]
+    const list = [...byId.values()]
       .filter((employee) => !needle || employee.name.toLowerCase().includes(needle))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    return { team: list, outsideSales: outside };
   }, [employees, leads, summary, search]);
 
   const unassigned = Number(summary?.unassigned || 0);
@@ -101,7 +114,23 @@ const PipelineTeam = ({ leads = [], summary = null, employees = [], search = "",
         {team.length} team member{team.length === 1 ? "" : "s"}
         {unassigned ? ` · ${unassigned} unassigned lead${unassigned === 1 ? "" : "s"}` : ""}
         {!summary ? ` · counts cover only the ${leads.length} lead${leads.length === 1 ? "" : "s"} loaded so far` : ""}
+        {" · click a person for their full pipeline summary"}
       </p>
+      {outsideSales.leads ? (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <p>
+            {outsideSales.leads} lead{outsideSales.leads === 1 ? " is" : "s are"} still with {outsideSales.people.length === 1 ? "someone who isn't" : "people who aren't"} in the sales team. Open them and transfer the leads:
+          </p>
+          <span className="mt-1.5 flex flex-wrap gap-1.5">
+            {outsideSales.people.map((person) => (
+              <button key={person.id} type="button" onClick={() => onOpenEmployee?.(person)}
+                className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 font-semibold text-amber-800 hover:border-amber-500 dark:border-amber-500/40 dark:bg-transparent dark:text-amber-200">
+                {person.name} · {person.count}
+              </button>
+            ))}
+          </span>
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {team.map((employee) => {
         const topStatuses = [...employee.statuses.entries()]
@@ -143,7 +172,7 @@ const PipelineTeam = ({ leads = [], summary = null, employees = [], search = "",
                 ))}
               </span>
             </div>
-            <span className="mt-4 block text-[11.5px] font-semibold text-blue-600 dark:text-blue-400">Open employee leads</span>
+            <span className="mt-4 block text-[11.5px] font-semibold text-blue-600 dark:text-blue-400">View pipeline summary</span>
           </button>
         );
       })}

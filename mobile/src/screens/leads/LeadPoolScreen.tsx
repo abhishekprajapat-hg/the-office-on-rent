@@ -4,7 +4,7 @@ import { useNavigation } from "@react-navigation/native";
 import { errorMessage } from "../../api/client";
 import { assignLead, listLeads } from "../../api/leads";
 import type { Lead } from "../../api/types";
-import { listUsers, rebalanceExecutives } from "../../api/users";
+import { listUsers, rebalanceExecutives, SALES_TEAM_QUERY } from "../../api/users";
 import { roleLabel } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
 import { useTheme } from "../../theme/ThemeProvider";
@@ -41,7 +41,7 @@ export const LeadPoolScreen = () => {
   const { data, loading, error, refreshing, refresh } = useQuery(async () => {
     const [pool, team] = await Promise.all([
       listLeads({ page: 1, limit: 100, extra: { assignedTo: "UNASSIGNED", sortBy: "createdAt" } }),
-      listUsers().catch(() => []),
+      listUsers(SALES_TEAM_QUERY).catch(() => []),
     ]);
     return { leads: pool.leads, total: pool.pagination?.totalCount ?? pool.leads.length, team };
   }, []);

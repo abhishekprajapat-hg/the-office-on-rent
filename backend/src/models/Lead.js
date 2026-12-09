@@ -295,7 +295,8 @@ const leadSchema = new mongoose.Schema(
         "BROKER",
         "REQUESTED",
         "CLOSED",
-        "LOST"
+        "LOST",
+        "REQUIREMENT_FULFILLED"
       ],
       default: "NEW"
     },
@@ -589,6 +590,8 @@ leadSchema.index({ companyId: 1, createdAt: -1 });
 leadSchema.index({ companyId: 1, phone: 1 });
 leadSchema.index({ createdBy: 1, createdAt: -1 });
 leadSchema.index({ assignedTo: 1, createdAt: -1 });
+// Executive synopsis: leads a person held and passed on (change request 2B).
+leadSchema.index({ companyId: 1, "assignmentHistory.fromUser": 1 });
 leadSchema.index({ companyId: 1, assignedTo: 1, createdAt: -1 });
 leadSchema.index({ companyId: 1, status: 1, createdAt: -1 });
 // Dashboard and The Office on Rent report cards sort fresh leads by updatedAt within tenant/status scopes.
