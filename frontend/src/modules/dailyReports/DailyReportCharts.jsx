@@ -360,6 +360,7 @@ export const DailyReportsOverview = ({ summary, isManager }) => {
   const fieldKeys = useMemo(() => new Set(fields.map((f) => f.key)), [fields]);
   const totals = useMemo(() => sumMetrics(employees.flatMap((e) => e.days.map((d) => dayMetrics(d.counts)))), [employees]);
   const reports = employees.reduce((a, e) => a + e.days.length, 0);
+  const reporters = employees.filter((e) => e.days.length).length;
 
   const fieldRows = useMemo(() => fields.map((f) => ({
     key: f.key, label: f.label, sub: Boolean(f.partOf),
@@ -395,7 +396,7 @@ export const DailyReportsOverview = ({ summary, isManager }) => {
   const activeTrend = trendViews.some(([k]) => k === trendView) ? trendView : trendViews[0]?.[0];
 
   const peopleOptions = [
-    ...(totals.calls ? [["calls", "Calls"]] : []),
+    ...(totals.calls ? [["calls", "All calls"]] : []),
     ...(fieldKeys.has("siteVisitsCompleted") ? [["visitsCompleted", "Visits"]] : []),
     ...(CLOSE_KEYS.some((k) => fieldKeys.has(k)) ? [["closures", "Closures"]] : []),
     ...fields.filter((f) => !GROUPED.has(f.key)).map((f) => [`field:${f.key}`, f.label]),
@@ -422,7 +423,9 @@ export const DailyReportsOverview = ({ summary, isManager }) => {
   const tiles = [];
   if (CALL_KEYS.some((k) => fieldKeys.has(k))) {
     tiles.push({
-      key: "calls", icon: PhoneCall, label: "Total calls", value: totals.calls,
+      // "All calls": every call of any kind. The forms' own "Total calls" field
+      // (in All activities below) only exists on some forms, so it can be lower.
+      key: "calls", icon: PhoneCall, label: "All calls", value: totals.calls,
       sub: [totals.newLead && `${fmt(totals.newLead)} new lead`, totals.followUp && `${fmt(totals.followUp)} follow-up`, totals.inventory && `${fmt(totals.inventory)} inventory`]
         .filter(Boolean).join(" · ") || `${fmt(totals.calls / reports)} per report`,
       target: employees.reduce((a, e) => a + callTarget(e.periodTargets), 0), spark: spark((d) => d.calls),
@@ -443,7 +446,8 @@ export const DailyReportsOverview = ({ summary, isManager }) => {
       target: employees.reduce((a, e) => a + n(e.periodTargets?.dealsClosed) + n(e.periodTargets?.cabinsClosed), 0), spark: spark((d) => d.closures),
     });
   }
-  fieldRows.filter((r) => !GROUPED.has(r.key)).forEach((r) => tiles.push({
+  // Other activities get a headline tile only when someone reported some (they all stay in All activities).
+  fieldRows.filter((r) => !GROUPED.has(r.key) && r.value > 0).forEach((r) => tiles.push({
     key: r.key, icon: Activity, label: r.label, value: r.value, sub: `${fmt(r.value / reports)} per report`, target: r.target, spark: spark((d) => n(d.raw[r.key])),
   }));
 
@@ -457,7 +461,7 @@ export const DailyReportsOverview = ({ summary, isManager }) => {
       <div className="px-1 pt-1">
         <h4 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900"><BarChart3 size={16} className="text-blue-600" /> Activity at a glance</h4>
         <p className="text-[12.5px] text-slate-500">
-          {fmt(reports)} report{reports === 1 ? "" : "s"}{employees.length > 1 ? ` from ${employees.length} employees` : ""} · updates with the filters and any correction · full details in the tables below
+          {fmt(reports)} report{reports === 1 ? "" : "s"}{reporters > 1 ? ` from ${reporters} employees` : ""} · updates with the filters and any correction · full details in the tables below
         </p>
       </div>
 

@@ -35,8 +35,10 @@ const LeadResponseReport = ({ onToast }) => {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-4">
         <StatCard icon={Clock} tone="blue" label="Leads arrived" value={t.leads ?? "–"} />
-        <StatCard icon={Clock} tone="green" label="Touched" value={t.touched ?? "–"} />
-        <StatCard icon={Clock} tone="rose" label="Untouched" value={t.untouched ?? "–"} />
+        {/* "No call logged" rather than "Untouched": the homepage's Untouched leads counts New leads
+            nobody has contacted, which is a different rule (audit 9 Dec 2026). */}
+        <StatCard icon={Clock} tone="green" label="Call or message logged" value={t.touched ?? "–"} />
+        <StatCard icon={Clock} tone="rose" label="No call or message logged" value={t.untouched ?? "–"} />
         <StatCard icon={Clock} tone="slate" label="Logged by hand / from CRM / verified" value={`${t.manualTouches ?? 0} / ${t.crmActionTouches ?? 0} / ${t.verifiedTouches ?? 0}`} />
       </div>
       <section className={cardClass}>
