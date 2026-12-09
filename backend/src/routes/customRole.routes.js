@@ -9,6 +9,7 @@ const { USER_ROLES } = require("../constants/role.constants");
 const { requireAdminApprovalForDelete, describeByModel } = require("../services/deleteApproval.service");
 
 const BUSINESS_CATEGORIES = ["COMMERCIAL", "RESIDENTIAL", "COWORKING", "BOTH"];
+const WORKS_LEADS_ADMIN_ONLY = "Only an admin can change whether a role works sales leads";
 const ASSIGNABLE_BASE_ROLES = Object.values(USER_ROLES).filter((role) => role !== USER_ROLES.ADMIN);
 
 /*
@@ -78,6 +79,11 @@ router.post("/", writeLimiter, async (req, res) => {
       return res.status(400).json({ message: "Choose a valid business category" });
     }
 
+    // Q9 (9 Dec 2026): only an admin decides which roles work sales leads.
+    if (req.body?.worksLeads === true && req.user.role !== USER_ROLES.ADMIN) {
+      return res.status(403).json({ message: WORKS_LEADS_ADMIN_ONLY });
+    }
+
     /*
      * No page list here on purpose. The access this role's holders get is set
      * on the page access screen once the first user exists, which is where an
@@ -143,6 +149,15 @@ router.patch("/:roleId", writeLimiter, async (req, res) => {
      */
     if (baseRole !== existing.baseRole && req.user.role !== USER_ROLES.ADMIN) {
       return res.status(403).json({ message: "Only an admin can change what a role is based on" });
+    }
+
+    // Q9 (9 Dec 2026): switching sales-lead work on or off is an admin's call.
+    if (
+      typeof req.body?.worksLeads === "boolean"
+      && req.body.worksLeads !== (existing.worksLeads === true)
+      && req.user.role !== USER_ROLES.ADMIN
+    ) {
+      return res.status(403).json({ message: WORKS_LEADS_ADMIN_ONLY });
     }
 
     const role = await CustomRole.findOneAndUpdate(

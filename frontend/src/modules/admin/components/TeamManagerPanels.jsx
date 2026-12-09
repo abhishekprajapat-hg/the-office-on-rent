@@ -36,6 +36,7 @@ export const UserFormPanel = ({
   creatingRole = false,
   selectedBaseRole = "",
   reportingParentRoles,
+  canSetWorksLeads = false,
 }) => {
   const needsReporting = Boolean(reportingParentRoles[selectedBaseRole]?.length);
   const isChannelPartner = selectedBaseRole === "CHANNEL_PARTNER";
@@ -203,13 +204,15 @@ export const UserFormPanel = ({
                     <input
                       type="checkbox"
                       checked={newRole.worksLeads === true}
+                      disabled={!canSetWorksLeads}
                       onChange={(event) => setNewRole({ ...newRole, worksLeads: event.target.checked })}
-                      className="mt-0.5 h-4 w-4 rounded"
+                      className="mt-0.5 h-4 w-4 rounded disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <span>
                       <span className="font-semibold">Works sales leads</span>
                       <span className="block text-[10.5px] text-slate-400">
                         On: people with this role appear in My Team and can be assigned or transferred leads. Leave off for production, maintenance or site staff.
+                        {!canSetWorksLeads ? " Only an admin can change this." : ""}
                       </span>
                     </span>
                   </label>

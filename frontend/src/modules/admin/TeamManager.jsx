@@ -1010,6 +1010,7 @@ const TeamManager = ({ theme = "light" }) => {
           creatingRole={creatingRole}
           selectedBaseRole={selectedBaseRole}
           reportingParentRoles={REPORTING_PARENT_ROLES}
+          canSetWorksLeads={isAdmin}
         />
       ) : null}
       {accessEmployee && <EmployeePageAccess key={accessEmployee._id} user={accessEmployee} onClose={() => setAccessEmployee(null)} />}
