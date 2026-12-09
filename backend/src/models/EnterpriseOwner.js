@@ -28,6 +28,11 @@ const enterpriseOwnerSchema = new mongoose.Schema({
   gstin: { type: String, trim: true, uppercase: true, maxlength: 20, default: "" },
   notes: { type: String, trim: true, maxlength: 3000, default: "" },
   contacts: { type: [ownerContactSchema], default: [] },
+  // Audit trail of profile changes (Enhancement Nov 2026, 3): who changed which field, and what it was before.
+  history: {
+    type: [{ at: { type: Date, default: Date.now }, by: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, byName: String, changes: [String], before: mongoose.Schema.Types.Mixed, _id: false }],
+    default: [],
+  },
   active: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
 }, { timestamps: true });

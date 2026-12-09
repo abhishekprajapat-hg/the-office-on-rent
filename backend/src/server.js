@@ -275,8 +275,18 @@ const tidyStoredLeads = async () => {
     logger.error({ error: error.message, message: "Clearing stale lead follow-ups failed" });
   }
 };
+// Enterprise units saved before building records get linked to theirs once (2.2). Safe on every start.
+const linkEnterpriseBuildings = async () => {
+  try {
+    const { linked } = await require("./services/enterprise.service").linkOfficesToBuildings();
+    if (linked) logger.info({ linked, message: "Linked Enterprise office units to building records" });
+  } catch (error) {
+    logger.error({ error: error.message, message: "Could not link Enterprise offices to buildings" });
+  }
+};
 const bootstrap = async () => {
   await connectDB();
+  linkEnterpriseBuildings();
   tidyStoredLeads();
   ensureDatabaseIndexes();
   require('./services/billstackSync.service').startWorker();

@@ -47,4 +47,10 @@ export const officeCostPayload = (form) => ({
 });
 
 /* Query params for a period picked on a report or statement (10.4). */
-export const periodParams = (p) => ({ period: p.period, ...(p.period === "FY" ? { financialYear: p.financialYear } : {}), ...(p.period === "CUSTOM" ? { from: p.from || undefined, to: p.to || undefined } : {}) });
+export const periodParams = (p) => ({
+  period: p.period,
+  ...(p.period === "FY" ? { financialYear: p.financialYear } : {}),
+  ...(p.period === "QUARTER" && p.quarter ? { financialYear: p.financialYear || currentFinancialYear(), quarter: p.quarter } : {}),
+  ...(p.period === "MONTH" && p.month ? { month: p.month } : {}),
+  ...(p.period === "CUSTOM" ? { from: p.from || undefined, to: p.to || undefined } : {}),
+});

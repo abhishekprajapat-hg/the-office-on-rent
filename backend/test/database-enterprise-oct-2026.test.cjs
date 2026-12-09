@@ -241,11 +241,10 @@ test("Enterprise uploads accept only local protected-file URLs", () => {
 test("Enterprise offices stand alone with their own address and rented-tenant display", () => {
   const ent = require("../src/services/enterprise.service");
   assert.throws(() => ent.sanitizeOffice({ name: "Downtown Suite" }), /building address/i);
+  // Nov 2026 (2.2): a unit now links to its building record; the address still lives on the unit too.
   const office = ent.sanitizeOffice({ name: "Downtown Suite", address: "12 Main Road, Pune", buildingId: "507f1f77bcf86cd799439011" });
   assert.equal(office.address, "12 Main Road, Pune");
-  assert.equal(Object.hasOwn(office, "buildingId"), false);
-  const form = src("../../frontend/src/modules/enterprise/enterpriseForms.jsx");
-  assert.doesNotMatch(form, /BuildingPicker|buildingId/);
+  assert.equal(String(office.buildingId), "507f1f77bcf86cd799439011");
   const officesPage = src("../../frontend/src/modules/enterprise/EnterpriseWorkspacePage.jsx");
   assert.match(officesPage, /o\.address/);
   assert.match(officesPage, /o\.tenantName/);

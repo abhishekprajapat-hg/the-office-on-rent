@@ -57,22 +57,67 @@ const EnterpriseDashboard = () => {
             <Stat label="Vacancy" value={`${dash.portfolio.vacancyPercent}%`} tone={dash.portfolio.vacancyPercent ? "warn" : "mute"} />
           </div>
 
+          {dash.liability ? <Panel title="Rent liability vs rental income · this month" icon={Landmark}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              <Stat label="Landlord rent payable" value={money(dash.liability.rentPayableMonthly)} tone="warn" note={`On all ${dash.liability.leasedOffices} leased offices`} />
+              <Stat label="Rental income" value={money(dash.liability.rentalIncomeMonthly)} tone="info" note={`From ${dash.liability.earningOffices} occupied offices`} />
+              <Stat label="Rent on empty offices" value={money(dash.liability.rentOnEmptyOffices)} tone={dash.liability.rentOnEmptyOffices ? "bad" : "mute"} note="Paid with no income" />
+              <Stat label="Holding cost / month" value={money(dash.holding?.monthly)} tone={dash.holding?.monthly ? "bad" : "mute"} note="Rent + maint. + electricity + other, vacant offices" />
+              <Stat label="Current vacancy cost" value={money(dash.holding?.currentVacancy)} tone={dash.holding?.currentVacancy ? "bad" : "mute"} note={`All-time ${money(dash.holding?.accumulated)}`} />
+            </div>
+          </Panel> : null}
+
           {/* Financial overview for the chosen period (10.2). Taxes, deposits and investment are kept on their own lines. */}
           <Panel title={`Financial overview · ${dash.range?.from ? `${fmtDate(dash.range.from)} – ${fmtDate(dash.range.to)}` : "all time"}`} icon={Wallet} action={<PeriodPicker value={period} onChange={setPeriod} />}>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              <Stat label="Rent payable to landlords" value={money(dash.statement?.expenses?.rent)} tone="warn" />
-              <Stat label="Rent receivable from tenants" value={money(dash.statement?.revenue?.rent)} tone="info" />
-              <Stat label="Maintenance" value={money(dash.statement?.expenses?.maintenance)} note={`Billed to tenants ${money(dash.statement?.revenue?.maintenance)}`} />
-              <Stat label="Electricity" value={money(dash.statement?.expenses?.electricity)} />
-              <Stat label="Other recurring" value={money((dash.statement?.expenses?.otherCharges || 0) + (dash.statement?.expenses?.otherRecurring || 0))} />
-              <Stat label="Revenue" value={money(dash.statement?.revenue?.total)} tone="info" />
-              <Stat label="TDS" value={money(dash.statement?.tax?.tdsByTenantsExpected)} note={`Deducted by tenants · we deduct ${money(dash.statement?.tax?.tdsWeDeductExpected)}`} />
-              <Stat label="GST" value={money(dash.statement?.tax?.gstCollected)} note={`Collected · paid ${money(dash.statement?.tax?.gstPaid)}`} />
-              <Stat label="Deposits paid to landlords" value={money(dash.statement?.deposits?.paidToLandlord)} note={`Collected from tenants ${money(dash.statement?.deposits?.collectedFromTenant)}`} />
-              <Stat label="Fit-out investment" value={money(dash.statement?.investment?.total)} note={`All time ${money(dash.investment?.total)}`} />
-              <Stat label="Operating contribution" value={money(dash.statement?.contribution)} tone={(dash.statement?.contribution || 0) >= 0 ? "ok" : "bad"} note={`Vacancy cost ${money(dash.statement?.vacancy?.cost)}`} />
-              <Stat label="Profit / loss" value={money(dash.statement?.profitLoss)} tone={(dash.statement?.profitLoss || 0) >= 0 ? "ok" : "bad"} note="After registration and investment" />
-            </div>
+            {dash.reconciliation ? <div className="mb-2 text-[12px]">{dash.reconciliation.ok
+              ? <Tag tone="ok">Reconciled · {dash.reconciliation.checks} checks against payments and entries</Tag>
+              : <Link to="/enterprise/reports"><Tag tone="bad">{dash.reconciliation.failed} figure(s) do not match the records · open Reports</Tag></Link>}</div> : null}
+            {(() => {
+              const st = dash.statement || {};
+              const G = ({ title, note, children }) => <div className="mb-3"><div className="mb-1 text-[12px] font-semibold uppercase tracking-wide" style={MUT}>{title}{note ? <span className="ml-1 font-normal normal-case" style={FNT}>· {note}</span> : null}</div><div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{children}</div></div>;
+              const gstNet = (st.tax?.gstCollected || 0) - (st.tax?.gstPaid || 0);
+              return <>
+                <G title="Rental revenue">
+                  <Stat label="Rent receivable from tenants" value={money(st.revenue?.rent)} tone="info" />
+                  <Stat label="Maintenance billed to tenants" value={money(st.revenue?.maintenance)} />
+                  <Stat label="Other charges to tenants" value={money(st.revenue?.other)} />
+                  <Stat label="Monthly revenue" value={money(st.revenue?.total)} tone="info" />
+                </G>
+                <G title="Operating expenses">
+                  <Stat label="Rent payable to landlords" value={money(st.expenses?.rent)} tone="warn" />
+                  <Stat label="Maintenance" value={money(st.expenses?.maintenance)} />
+                  <Stat label="Electricity" value={money(st.expenses?.electricity)} />
+                  <Stat label="Other recurring" value={money((st.expenses?.otherCharges || 0) + (st.expenses?.otherRecurring || 0))} />
+                  <Stat label="Operating expenses" value={money(st.expenses?.total)} tone="warn" note={`Of which vacancy ${money(st.vacancy?.cost)}`} />
+                </G>
+                <G title="Contribution and profit / loss">
+                  <Stat label="Operating contribution" value={money(st.contribution)} tone={(st.contribution || 0) >= 0 ? "ok" : "bad"} note="Revenue − operating expenses" />
+                  <Stat label="Registration & stamp duty" value={money(st.registration?.total)} />
+                  <Stat label="Profit / loss" value={money(st.profitLoss)} tone={(st.profitLoss || 0) >= 0 ? "ok" : "bad"} note="Contribution − registration − investment" />
+                </G>
+                <G title="Tax liabilities and credits" note="not revenue or expense">
+                  <Stat label="TDS deducted by tenants" value={money(st.tax?.tdsByTenantsExpected)} note={`Credit to claim · recorded ${money(st.tax?.tdsByTenantsRecorded)}`} />
+                  <Stat label="TDS payable (we deduct)" value={money(st.tax?.tdsWeDeductExpected)} tone="warn" note={`To deposit with the government · deducted ${money(st.tax?.tdsWeDeductRecorded)}`} />
+                  <Stat label="GST collected" value={money(st.tax?.gstCollected)} />
+                  <Stat label="GST paid (input credit)" value={money(st.tax?.gstPaid)} />
+                  <Stat label="Net GST payable" value={money(gstNet)} tone={gstNet > 0 ? "warn" : "mute"} />
+                </G>
+                <G title="Cash" note="money actually moved">
+                  <Stat label="Cash received" value={money(st.cash?.received)} tone="ok" />
+                  <Stat label="Cash paid to landlords" value={money(st.cash?.paid)} tone="warn" />
+                  <Stat label="Electricity paid" value={money(st.cash?.electricityPaid)} />
+                </G>
+                <G title="Security deposits" note="not revenue or profit">
+                  <Stat label="Deposits paid to landlords" value={money(st.deposits?.paidToLandlord)} note={`Refunded ${money(st.deposits?.refundedByLandlord)}`} />
+                  <Stat label="Deposits collected from tenants" value={money(st.deposits?.collectedFromTenant)} note={`Refunded ${money(st.deposits?.refundedToTenant)}`} />
+                  <Stat label="Held with landlords now" value={money(dash.deposits.heldByLandlords)} />
+                  <Stat label="Owed to tenants now" value={money(dash.deposits.owedToTenants)} />
+                </G>
+                <G title="Capital investment">
+                  <Stat label="Fit-out investment" value={money(st.investment?.total)} note={`In this period · all time ${money(dash.investment?.total)}`} />
+                </G>
+              </>;
+            })()}
           </Panel>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -83,7 +128,7 @@ const EnterpriseDashboard = () => {
             <Stat label="Vacancy holding cost" value={money(dash.holding?.monthly)} tone="bad" note={`per month now · ${money(dash.holding?.accumulated)} so far`} />
             <Stat label="Deposits with landlords" value={money(dash.deposits.heldByLandlords)} />
             <Stat label="Deposits owed to tenants" value={money(dash.deposits.owedToTenants)} />
-            <Stat label="Fit-out" value={money(dash.fitOut.actual)} tone={dash.fitOut.actual > dash.fitOut.budget ? "bad" : "a"} note={`Budget ${money(dash.fitOut.budget)}`} />
+            <Stat label="Total setup investment" value={money(dash.fitOut.totalInvestment ?? dash.fitOut.actual)} tone="a" note={`Fit-out ${money(dash.fitOut.actual)} vs budget ${money(dash.fitOut.budget)}${dash.fitOut.overBudgetOffices ? ` · ${dash.fitOut.overBudgetOffices} office(s) over budget` : ""}${dash.fitOut.withoutBill ? ` · ${dash.fitOut.withoutBill} expense(s) without bill` : ""}`} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -101,6 +146,7 @@ const EnterpriseDashboard = () => {
                 { key: "r", label: "Revenue", right: true, render: (o) => money(o.revenue?.total) },
                 { key: "e", label: "Expenses", right: true, render: (o) => money(o.expenses?.total) },
                 { key: "c", label: "Contribution", right: true, render: (o) => <b style={{ color: o.contribution < 0 ? "var(--g-bad, #dc2626)" : undefined }}>{money(o.contribution)}</b> },
+                { key: "i", label: "Setup investment", right: true, render: (o) => <span>{money(o.setupInvestment)}{o.fitOutVariance != null ? <div className="text-[11px]" style={{ color: o.fitOutVariance < 0 ? "var(--g-warn)" : "var(--g-t3, inherit)" }}>{o.fitOutVariance < 0 ? `over by ${money(-o.fitOutVariance)}` : `${money(o.fitOutVariance)} left`}</div> : null}</span> },
               ]} />
             </Panel>
           </div>

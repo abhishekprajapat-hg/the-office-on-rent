@@ -32,7 +32,7 @@ export const isUnpaidCollectionLead = (lead) =>
 
 // Mirrors the server: these leads are finished with, so they carry no follow-up.
 // A deal closed on part payment keeps one until the rest is collected.
-export const NO_FOLLOW_UP_STATUSES = new Set(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION"]);
+export const NO_FOLLOW_UP_STATUSES = new Set(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION", "REQUIREMENT_FULFILLED"]);
 
 export const canScheduleLeadFollowUp = (lead) =>
   !NO_FOLLOW_UP_STATUSES.has(normalize(lead?.status)) || isUnpaidCollectionLead(lead);

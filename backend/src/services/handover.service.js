@@ -11,7 +11,7 @@ const Task = require("../models/Task");
 const Contact = require("../models/CrmContact");
 const Inventory = require("../models/Inventory");
 
-const CLOSED_LEAD_STATUSES = ["CLOSED", "LOST", "INVALID", "OWNER", "BROKER"];
+const CLOSED_LEAD_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED", "OWNER", "BROKER"];
 const HANDOVER_KINDS = Object.freeze(["leads", "tasks", "brokers", "inventory"]);
 
 class HandoverError extends Error {

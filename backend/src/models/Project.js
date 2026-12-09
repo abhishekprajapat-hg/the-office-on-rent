@@ -328,7 +328,7 @@ const projectSchema = new mongoose.Schema(
     },
     totalLandArea: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
       maxlength: 60,
     },
@@ -441,7 +441,7 @@ const projectSchema = new mongoose.Schema(
     },
     startingRate: {
       type: Number,
-      required: true,
+      default: null,
       min: 0,
     },
     currentRate: {
@@ -720,7 +720,7 @@ const invalidateIfRateInverted = (doc, path, entry) => {
 };
 
 projectSchema.pre("validate", function enforceProjectTypeRules() {
-  if (this.currentRate < this.startingRate) {
+  if (this.startingRate !== null && this.startingRate !== undefined && this.currentRate < this.startingRate) {
     this.invalidate("currentRate", "currentRate cannot be less than startingRate");
   }
 
@@ -762,9 +762,6 @@ projectSchema.pre("validate", function enforceProjectTypeRules() {
   if (isCommercial) {
     if (!this.totalFloors) {
       this.invalidate("totalFloors", "totalFloors must be greater than 0");
-    }
-    if (!this.officesPerFloor) {
-      this.invalidate("officesPerFloor", "officesPerFloor must be greater than 0");
     }
     (this.offices || []).forEach((office, index) => {
       invalidateIfRateInverted(this, `offices.${index}.currentRate`, office);

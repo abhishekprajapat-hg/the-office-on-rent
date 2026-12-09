@@ -2,11 +2,11 @@ import React, { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Building2, Download, FileText, History, Plus, ShieldCheck } from "lucide-react";
 import { toErrorMessage } from "../../utils/errorMessage";
-import { getEnterpriseReport, getOccupancyHistory, listEnterpriseAgreements, listEnterpriseOwners, listOffices, listTenants } from "../../services/enterpriseService";
+import { getEnterpriseReport, getOccupancyHistory, listEnterpriseBuildings, listEnterpriseAgreements, listEnterpriseOwners, listOffices, listTenants } from "../../services/enterpriseService";
 import { Btn, ErrorLine, Input, Panel, Select, Table, Tag } from "../database/dbUi";
 import { FNT, MUT } from "../inventory/components/contactGlassTokens";
 import { useLoader, fmtDate, money, titleCase } from "../database/dbHelpers";
-import { EnterpriseOwnerDialog, OfficeDialog, OwnerKycDialog, TenantDialog } from "./enterpriseForms";
+import { BuildingDialog, EnterpriseOwnerDialog, OfficeDialog, OwnerKycDialog, TenantDialog } from "./enterpriseForms";
 import { OccupancyHistory, PeriodPicker, StatementView } from "./EnterpriseOfficePage";
 import { currentFinancialYear, officeName, periodParams, statusLabel } from "./enterpriseHelpers";
 import { usePermissions } from "../../context/usePermissions";
@@ -77,9 +77,11 @@ const OfficeTile = ({ office: o }) => {
 
 export const EnterpriseOfficesPage = () => {
   const navigate = useNavigate();
-  const { data, error, reload } = useLoader(listOffices, []);
+  const { data, error, reload } = useLoader(() => Promise.all([listOffices(), listEnterpriseBuildings()]), []);
   const [adding, setAdding] = useState(false);
-  const offices = data?.offices || [];
+  const [editingBuilding, setEditingBuilding] = useState(null);
+  const offices = data?.[0]?.offices || [];
+  const buildingRecords = data?.[1]?.buildings || [];
   return <Page>
     <Head title="Enterprise Offices" description="Choose an office to view its tenant, owner lease, documents, and payments." action={<Btn tone="primary" onClick={() => setAdding(true)}><Plus size={14} /> Add office</Btn>} />
     <ErrorLine message={error} />
@@ -90,21 +92,24 @@ export const EnterpriseOfficesPage = () => {
     </div>}>
       {offices.length ? <div className="flex flex-col gap-4">
         {/* One building, many units (2.2): units are grouped under their building. */}
-        {[...offices.reduce((map, o) => { const k = o.buildingKey || o.name; map.set(k, [...(map.get(k) || []), o]); return map; }, new Map()).values()].map((units) => (
-          <section key={units[0]._id}>
-            <div className="mb-2 flex flex-wrap items-baseline gap-2">
+        {[...offices.reduce((map, o) => { const k = o.buildingId ? String(o.buildingId) : o.buildingKey || o.name; map.set(k, [...(map.get(k) || []), o]); return map; }, new Map()).values()].map((units) => {
+          const rec = buildingRecords.find((b) => b._id && String(b._id) === String(units[0].buildingId));
+          return <section key={units[0]._id}>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <Building2 size={15} color="var(--g-b)" />
-              <h2 className="text-[15px] font-semibold">{units[0].name}</h2>
-              <span className="text-[12px]" style={MUT}>{units[0].address} · {units.length} unit{units.length === 1 ? "" : "s"}</span>
+              <h2 className="text-[15px] font-semibold">{rec ? <Link to={`/database/buildings/${rec._id}`} style={{ color: "var(--g-ink)" }}>{rec.name}</Link> : units[0].name}</h2>
+              <span className="text-[12px]" style={MUT}>{[rec?.buildingCode, rec?.address || units[0].address, `${units.length} unit${units.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</span>
+              {rec ? <span className="ml-auto flex gap-1.5"><Btn onClick={() => setEditingBuilding(rec)}>Edit building</Btn><Btn onClick={() => setAdding(rec)}><Plus size={13} /> Add unit</Btn></span> : null}
             </div>
             <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" }}>
               {units.sort((a, b) => String(a.unit || "").localeCompare(String(b.unit || ""), undefined, { numeric: true })).map((o) => <OfficeTile key={o._id} office={o} />)}
             </div>
-          </section>
-        ))}
+          </section>;
+        })}
       </div> : <div className="py-8 text-center text-[13px]" style={FNT}>No offices added yet. Add your first office to get started.</div>}
     </Panel>
-    {adding ? <OfficeDialog onClose={() => setAdding(false)} onSaved={(o) => { reload(); navigate(`/enterprise/offices/${o._id}`); }} /> : null}
+    {adding ? <OfficeDialog building={adding === true ? null : adding} onClose={() => setAdding(false)} onSaved={(o) => { reload(); navigate(`/enterprise/offices/${o._id}`); }} /> : null}
+    {editingBuilding ? <BuildingDialog building={editingBuilding} onClose={() => setEditingBuilding(null)} onSaved={reload} /> : null}
   </Page>;
 };
 
@@ -266,6 +271,16 @@ export const EnterpriseReportsPage = () => {
     </div>
     <p className="text-[12px]" style={FNT}>The period applies to every figure below: billed rent and charges by their period, payments, bills and expenses by their date. Revenue less operating expenses is the operating contribution; GST, TDS, deposits and investment are shown apart and never counted as profit.</p>
     <StatementView st={range.officeId ? report.statements?.[0] : report.portfolioStatement} />
+    {report.reconciliation ? <Panel title={`Reconciliation · ${report.reconciliation.ok ? "all figures match the records" : `${report.reconciliation.checks.filter((c) => !c.ok).length} difference(s)`}`} icon={ShieldCheck}>
+      <Table rows={report.reconciliation.checks} rowKey={(r) => r.label} columns={[
+        { key: "l", label: "Check", render: (r) => <span><b>{r.label}</b><div className="text-[11px]" style={FNT}>against {r.basis}</div></span> },
+        { key: "s", label: "Shown in report", right: true, render: (r) => money(r.shown) },
+        { key: "r", label: "From the records", right: true, render: (r) => money(r.source) },
+        { key: "d", label: "Difference", right: true, render: (r) => (r.ok ? <Tag tone="ok">Matches</Tag> : <Tag tone="bad">{money(r.difference)}</Tag>) },
+      ]} />
+      {report.reconciliation.unallocatedCash > 0.5 ? <p className="mt-2 text-[12px]" style={{ color: "var(--g-warn)" }}>Unallocated cash in this period: {money(report.reconciliation.unallocatedCash)}.</p> : null}
+      {(report.reconciliation.notes || []).map((n) => <p key={n} className="mt-1 text-[12px]" style={FNT}>{n}</p>)}
+    </Panel> : null}
     <Panel title={`Office-wise statement · ${(report.statements || []).length}`}>
       <Table rows={report.statements || []} rowKey={(r) => r.officeId} empty="No Enterprise offices" columns={[
         { key: "office", label: "Office", render: (r) => <span>{r.office}<div className="text-[11px]" style={FNT}>{statusLabel(r.status)}</div></span> },

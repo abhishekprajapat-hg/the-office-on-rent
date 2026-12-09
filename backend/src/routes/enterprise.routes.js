@@ -32,6 +32,25 @@ const send = (fn, status = 200) => async (req, res) => {
   }
 };
 const audit = (req, action, entityType, entityId, metadata = {}) => writeAuditLog({ companyId: req.user.companyId, actor: req.user, action, entityType, entityId, metadata, req }).catch(() => {});
+/*
+ * Sensitive KYC files (3): users who may not open client documents get the
+ * list and statuses but no file links. The file route refuses them too, and
+ * every download is logged there.
+ */
+const { canDownloadClientDocuments } = require("../services/documentAccess.service");
+const redactFiles = (user, data) => {
+  if (canDownloadClientDocuments(user)) return data;
+  const strip = (v) => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (v && typeof v === "object" && !(v instanceof Date) && !(v?._bsontype)) {
+      const out = {};
+      Object.entries(v).forEach(([k, x]) => { out[k] = k === "url" && typeof x === "string" && x.includes("enterprise-documents") ? "" : strip(x); });
+      return out;
+    }
+    return v;
+  };
+  return strip(JSON.parse(JSON.stringify(data)));
+};
 const today = (req) => (req.query.asOf && !Number.isNaN(new Date(req.query.asOf).getTime()) ? new Date(req.query.asOf) : new Date());
 
 router.get("/meta", (req, res) => res.json({
@@ -55,6 +74,12 @@ router.get("/report", send(async (req) => {
 
 /* ---- buildings (one building, many units) and occupancy history ---- */
 router.get("/buildings", send((req) => ent.listBuildings({ companyId: req.user.companyId })));
+// Edit a building once; its name and address change on every unit in it.
+router.patch("/buildings/:id", writeLimiter, send(async (req) => {
+  const out = await ent.updateBuildingForUnits({ user: req.user, id: req.params.id, body: req.body || {} });
+  await audit(req, "ENTERPRISE_BUILDING_UPDATED", "Building", out.building._id, { units: out.units, fields: Object.keys(req.body || {}) });
+  return out;
+}));
 router.get("/occupancy", send((req) => ent.occupancyHistory({ user: req.user, query: req.query, today: today(req) })));
 
 /* ---- offices ---- */
@@ -80,16 +105,21 @@ router.post("/owners", writeLimiter, send(async (req) => {
   return { owner };
 }, 201));
 // One owner / tenant with everything linked to them (Enhancement Nov 2026).
-router.get("/owners/:id/detail", send((req) => ent.partyDetail({ user: req.user, kind: "owner", id: req.params.id, today: today(req) })));
-router.get("/tenants/:id/detail", send((req) => ent.partyDetail({ user: req.user, kind: "tenant", id: req.params.id, today: today(req) })));
+router.get("/owners/:id/detail", send(async (req) => redactFiles(req.user, await ent.partyDetail({ user: req.user, kind: "owner", id: req.params.id, today: today(req) }))));
+router.get("/tenants/:id/detail", send(async (req) => redactFiles(req.user, await ent.partyDetail({ user: req.user, kind: "tenant", id: req.params.id, today: today(req) }))));
 // Landlord KYC (PAN, Aadhaar, company documents). Files stay in the protected folder; downloads are logged.
 router.get("/owners/:id/kyc", send(async (req) => {
   const owner = await require("../models/EnterpriseOwner").findOne({ _id: req.params.id, companyId: req.user.companyId }).lean();
   if (!owner) throw new ent.EnterpriseError(404, "Enterprise Owner not found");
   await audit(req, "ENTERPRISE_OWNER_KYC_VIEWED", "EnterpriseOwner", owner._id, {});
-  return ent.ownerKyc({ companyId: req.user.companyId, owner });
+  return redactFiles(req.user, await ent.ownerKyc({ companyId: req.user.companyId, owner }));
 }));
-router.patch("/owners/:id", writeLimiter, send(async (req) => ({ owner: await ent.updateEnterpriseOwner({ user: req.user, id: req.params.id, body: req.body || {} }) })));
+router.patch("/owners/:id", writeLimiter, send(async (req) => {
+  const owner = await ent.updateEnterpriseOwner({ user: req.user, id: req.params.id, body: req.body || {} });
+  const changes = owner.$locals?.changes || [];
+  if (changes.length) await audit(req, "ENTERPRISE_OWNER_UPDATED", "EnterpriseOwner", owner._id, { changes });
+  return { owner };
+}));
 
 /* ---- agreements ---- */
 router.post("/offices/:id/agreements", writeLimiter, send(async (req) => {
@@ -104,6 +134,17 @@ router.patch("/agreements/:id", writeLimiter, send(async (req) => {
 }));
 
 /* ---- notice period and ending an occupancy ---- */
+router.get("/operator", send(async (req) => ({ operator: await ent.getOperator(req.user.companyId) })));
+router.patch("/operator", writeLimiter, send(async (req) => {
+  const out = await ent.updateOperator({ user: req.user, body: req.body || {} });
+  await audit(req, "ENTERPRISE_OPERATOR_UPDATED", "Company", req.user.companyId, { before: out.before, after: out.operator });
+  return { operator: out.operator };
+}));
+router.post("/agreements/:id/renew", writeLimiter, send(async (req) => {
+  const out = await ent.renewAgreement({ user: req.user, id: req.params.id, body: req.body || {} });
+  await audit(req, "ENTERPRISE_AGREEMENT_RENEWED", "EnterpriseAgreement", out.agreement._id, { renewalOf: out.renewed._id, code: out.agreement.agreementCode });
+  return { agreement: out.agreement, renewed: out.renewed };
+}));
 router.post("/agreements/:id/notice", writeLimiter, send(async (req) => {
   const agreement = await ent.recordNotice({ user: req.user, agreementId: req.params.id, body: req.body || {}, today: today(req) });
   await audit(req, req.body?.withdraw ? "ENTERPRISE_NOTICE_WITHDRAWN" : "ENTERPRISE_NOTICE_RECORDED", "EnterpriseAgreement", agreement._id, { notice: agreement.notice });

@@ -88,11 +88,23 @@ const expandEscalationRule = (agreement) => {
   }
   return out;
 };
-/* Hand-entered escalations plus the rule's generated ones (rule rows replace old auto rows). */
-const mergeEscalations = (agreement) => [
-  ...(agreement.escalations || []).filter((e) => !e.auto),
-  ...expandEscalationRule(agreement),
-].sort((a, b) => new Date(a.effectiveDate) - new Date(b.effectiveDate));
+/*
+ * Hand-entered escalations plus the rule's generated ones. Escalations that
+ * have already taken effect are history (4.2): they stay exactly as they were
+ * even if the rule changes; only future rule rows are rebuilt.
+ */
+const mergeEscalations = (agreement, { today = new Date() } = {}) => {
+  const t = startOfDay(today);
+  const past = (agreement.escalations || []).filter((e) => e.auto && e.effectiveDate && startOfDay(e.effectiveDate) <= t);
+  const pastDays = new Set(past.map((e) => iso(e.effectiveDate)));
+  // No history yet (the rule is new): the rule fills in its past dates too.
+  const fromRule = expandEscalationRule(agreement).filter((e) => (past.length ? startOfDay(e.effectiveDate) > t : true) && !pastDays.has(iso(e.effectiveDate)));
+  return [
+    ...(agreement.escalations || []).filter((e) => !e.auto),
+    ...past,
+    ...fromRule,
+  ].sort((a, b) => new Date(a.effectiveDate) - new Date(b.effectiveDate));
+};
 
 /* ------------------------------------------------------------- rent -- */
 
@@ -333,7 +345,9 @@ const transactionView = (tx) => {
  * stays outstanding until it is refunded, adjusted or settled by an entry.
  */
 const depositLedger = (entries = [], side, required = null, agreementId = undefined) => {
-  const rows = entries.filter((e) => e.side === side && (agreementId === undefined || String(e.agreementId || "") === String(agreementId || ""))).sort((a, b) => new Date(a.date) - new Date(b.date));
+  // agreementId may be a list: a renewal carries the deposit of the agreements it renews (13).
+  const ids = Array.isArray(agreementId) ? agreementId.map((x) => String(x || "")) : null;
+  const rows = entries.filter((e) => e.side === side && (agreementId === undefined || (ids ? ids.includes(String(e.agreementId || "")) : String(e.agreementId || "") === String(agreementId || "")))).sort((a, b) => new Date(a.date) - new Date(b.date));
   const sum = (type) => round2(rows.filter((e) => e.entryType === type).reduce((a, e) => a + (Number(e.amount) || 0), 0));
   const requiredEntry = [...rows].reverse().find((e) => e.entryType === "REQUIRED");
   const requiredAmount = round2(requiredEntry ? requiredEntry.amount : (required || 0));
@@ -362,16 +376,35 @@ const fitOutSummary = (office = {}, expenses = []) => {
   const rows = expenses.filter((e) => e.kind === "EXPENSE");
   const actual = round2(rows.reduce((a, e) => a + (Number(e.amount) || 0), 0));
   const paid = round2(rows.reduce((a, e) => a + Math.min(Number(e.amountPaid) || 0, Number(e.amount) || 0), 0));
-  const budget = office.fitOutBudget === null || office.fitOutBudget === undefined ? null : round2(office.fitOutBudget);
+  const lines = (office.fitOutBudgetLines || []).filter((l) => l && l.category);
+  const linesTotal = round2(lines.reduce((a, l) => a + (Number(l.amount) || 0), 0));
+  // The approved total; with only head-wise budgets, their sum is the budget (9).
+  const budget = office.fitOutBudget === null || office.fitOutBudget === undefined ? (lines.length ? linesTotal : null) : round2(office.fitOutBudget);
   const byCategory = {};
   rows.forEach((e) => { byCategory[e.category || "OTHER"] = round2((byCategory[e.category || "OTHER"] || 0) + (Number(e.amount) || 0)); });
   // An electricity connection the company paid for is part of the setup investment (5.1).
-  const electricityConnection = office.electricityConnection === "NO" ? round2(Number(office.electricityConnectionCost) || 0) : 0;
+  // If its bill is already entered as a fit-out expense, it is not added a second time.
+  const connectionBills = byCategory.ELECTRICITY_CONNECTION || 0;
+  const connectionExtra = office.electricityConnection === "NO" && !connectionBills ? round2(Number(office.electricityConnectionCost) || 0) : 0;
+  const electricityConnection = round2(connectionBills + connectionExtra);
+  const heads = [...new Set([...lines.map((l) => l.category), ...Object.keys(byCategory)])];
+  const categories = heads.map((c) => {
+    const b = lines.find((l) => l.category === c);
+    const spent = round2((byCategory[c] || 0) + (c === "ELECTRICITY_CONNECTION" ? connectionExtra : 0));
+    return { category: c, budget: b ? round2(b.amount) : null, actual: spent, variance: b ? round2(b.amount - spent) : null, bills: rows.filter((e) => (e.category || "OTHER") === c).reduce((a, e) => a + (e.attachments || []).length, 0) };
+  });
+  if (connectionExtra && !heads.includes("ELECTRICITY_CONNECTION")) categories.push({ category: "ELECTRICITY_CONNECTION", budget: null, actual: connectionExtra, variance: null, bills: 0 });
+  const withoutBill = rows.filter((e) => !(e.attachments || []).length).length;
   return {
     budget,
+    budgetLinesTotal: linesTotal,
+    approval: office.fitOutBudgetApproval?.at ? { byName: office.fitOutBudgetApproval.byName, at: office.fitOutBudgetApproval.at } : null,
+    categories,
+    withoutBill,
     actual,
     electricityConnection,
-    totalInvestment: round2(actual + electricityConnection),
+    totalInvestment: round2(actual + connectionExtra),
+    totalVariance: budget === null ? null : round2(budget - (actual + connectionExtra)),
     variance: budget === null ? null : round2(budget - actual),
     overBudget: budget !== null && actual > budget,
     vendorPaid: paid,
@@ -411,10 +444,17 @@ const currentMaintenance = (a, today) => (agreementEffective(a, today) ? mainten
 const monthlyHoldingCost = ({ office = {}, ownerAgreement = null, tenantAgreement = null, date = new Date() } = {}) => {
   const rent = currentRent(ownerAgreement, date);
   const maintenance = currentMaintenance(ownerAgreement, date);
-  const handedOver = tenantAgreement?.possessionDate && startOfDay(tenantAgreement.possessionDate) <= startOfDay(date);
+  const handover = electricityHandover(tenantAgreement);
+  const handedOver = handover && handover <= startOfDay(date);
   const electricity = office.electricity?.applicable && !handedOver ? round2(Number(office.electricity.monthlyAmount) || 0) : 0;
   const other = round2((Number(office.otherMonthlyExpense) || 0) + monthlyOtherCharges(ownerAgreement, date));
   return { rent, maintenance, electricity, other, total: round2(rent + maintenance + electricity + other) };
+};
+
+/* The day electricity becomes the tenant's (5.2): as the agreement says, else possession, else commencement. */
+const electricityHandover = (a) => {
+  const d = a?.electricityHandoverDate || a?.possessionDate || a?.commencementDate;
+  return d && a?.status !== "DRAFT" ? startOfDay(d) : null;
 };
 
 /* The office's statuses as dated periods; an office without history has its current status since it was created. */
@@ -441,26 +481,50 @@ const vacancyCost = ({ office = {}, ownerAgreement = null, tenantAgreement = nul
   const lines = { rent: 0, maintenance: 0, electricity: 0, other: 0 };
   let days = 0;
   let vacantSince = null;
+  const periods = [];
   statusPeriods(office, today).forEach((p) => {
     if (!E.HOLDING_STATUSES.includes(p.status)) return;
     const a = from && startOfDay(from) > p.from ? startOfDay(from) : p.from;
     const b = p.to && p.to < end ? p.to : end;
+    // 8.2: each status period is costed on its own dates and contract terms (rent-free days, electricity hand-over).
+    const row = { status: p.status, from: a, to: p.to ? b : null, days: 0, rentFreeDays: 0, rent: 0, maintenance: 0, electricity: 0, other: 0 };
     for (let d = a; d <= b && days < 20000; d = addDays(d, 1)) {
       const m = monthlyHoldingCost({ office, ownerAgreement, tenantAgreement, date: d });
       const actual = billFor.get(iso(d).slice(0, 7));
       if (actual !== undefined && office.electricity?.applicable && m.electricity >= 0) {
-        const handedOver = tenantAgreement?.possessionDate && startOfDay(tenantAgreement.possessionDate) <= d;
+        const handover = electricityHandover(tenantAgreement);
+        const handedOver = handover && handover <= d;
         if (!handedOver) m.electricity = actual;
       }
       const share = 1 / daysInMonth(d);
-      Object.keys(lines).forEach((k) => { lines[k] += m[k] * share; });
-      days += 1;
+      Object.keys(lines).forEach((k) => { lines[k] += m[k] * share; row[k] += m[k] * share; });
+      if (ownerAgreement && agreementEffective(ownerAgreement, d) && m.rent === 0) row.rentFreeDays += 1;
+      days += 1; row.days += 1;
     }
+    if (row.days > 0) periods.push(row);
     if (!p.to) vacantSince = p.from;
   });
   Object.keys(lines).forEach((k) => { lines[k] = round2(lines[k]); });
+  const byStatus = periods.map((r) => {
+    const out = { ...r }; ["rent", "maintenance", "electricity", "other"].forEach((k) => { out[k] = round2(r[k]); });
+    out.total = round2(out.rent + out.maintenance + out.electricity + out.other);
+    return out;
+  });
   const currentlyVacant = E.HOLDING_STATUSES.includes(office.operationalStatus);
+  // The vacancy running now: the holding periods back-to-back up to today (e.g. Vacant -> Fit-out -> Ready).
+  const current = { days: 0, accumulated: 0, since: null };
+  if (currentlyVacant) {
+    for (let i = byStatus.length - 1; i >= 0; i -= 1) {
+      const r = byStatus[i];
+      const next = byStatus[i + 1];
+      if (next && addDays(r.to || end, 1).getTime() !== startOfDay(next.from).getTime()) break;
+      current.days += r.days; current.accumulated = round2(current.accumulated + r.total); current.since = r.from;
+    }
+  }
+  current.months = round2(current.days / 30.4375);
   return {
+    byStatus,
+    current,
     days,
     months: round2(days / 30.4375),
     accumulated: round2(lines.rent + lines.maintenance + lines.electricity + lines.other),
@@ -532,7 +596,15 @@ const officeStatement = ({ office = {}, ownerAgreement = null, tenantAgreement =
   const monthsInRange = (() => {
     const a = f && startOfDay(f) > startOfDay(office.createdAt || f) ? f : startOfDay(office.createdAt || f || today);
     const b = t && t < startOfDay(today) ? t : startOfDay(today);
-    return b >= a ? (daysBetween(a, b) + 1) / 30.4375 : 0;
+    if (b < a) return 0;
+    // Calendar months: a whole month counts 1, a part month its share of that month's days.
+    let months = 0;
+    for (let m = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1)); m <= b; m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))) {
+      const mEnd = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0));
+      const s0 = a > m ? a : m; const e0 = b < mEnd ? b : mEnd;
+      if (e0 >= s0) months += (daysBetween(s0, e0) + 1) / daysInMonth(m);
+    }
+    return months;
   })();
   const expenses = {
     rent: sum(side("PAYABLE", ["RENT"]), (o) => o.gross),
@@ -549,7 +621,8 @@ const officeStatement = ({ office = {}, ownerAgreement = null, tenantAgreement =
   };
   registration.total = round2(registration.owner + registration.tenant);
   const fitOutRows = led("EXPENSE");
-  const connection = office.electricityConnection === "NO" && (!f || inRange(office.createdAt || today)) ? round2(Number(office.electricityConnectionCost) || 0) : 0;
+  // Not counted twice when the connection bill is also entered as a fit-out expense.
+  const connection = office.electricityConnection === "NO" && !(ledger || []).some((l) => l.kind === "EXPENSE" && l.category === "ELECTRICITY_CONNECTION") && (!f || inRange(office.createdAt || today)) ? round2(Number(office.electricityConnectionCost) || 0) : 0;
   const investment = { fitOut: sum(fitOutRows, (l) => l.amount), electricityConnection: connection };
   investment.total = round2(investment.fitOut + investment.electricityConnection);
   const tax = {
@@ -583,6 +656,51 @@ const officeStatement = ({ office = {}, ownerAgreement = null, tenantAgreement =
     netRentReceivable: round2(revenue.total + tax.gstCollected - tax.tdsByTenantsExpected),
     netPayableToLandlord: round2(expenses.rent + expenses.maintenance + expenses.otherCharges + tax.gstPaid - tax.tdsWeDeductExpected),
   };
+};
+
+/*
+ * Reconciliation (15): every dashboard / statement total worked out again
+ * straight from the stored rows - expected items, payments and ledger entries -
+ * so a difference shows at once. Also checks that cash allocated on payments
+ * equals cash settled on the items, and that office figures add up to the
+ * portfolio.
+ */
+const reconcile = ({ statement = {}, officeStatements = [], obligations = [], transactions = [], ledger = [], from = null, to = null } = {}) => {
+  const f = from ? startOfDay(from) : null;
+  const t = to ? startOfDay(to) : null;
+  const inRange = (d) => Boolean(d) && (!f || startOfDay(d) >= f) && (!t || startOfDay(d) <= t);
+  const sum = (rows, fn) => round2(rows.reduce((a, r) => a + (Number(fn(r)) || 0), 0));
+  const obs = obligations.filter((o) => inRange(o.periodStart || o.dueDate));
+  const dir = (d) => obs.filter((o) => o.direction === d);
+  const txs = transactions.filter((x) => inRange(x.date));
+  const led = (kind, key = "date") => ledger.filter((l) => l.kind === kind && inRange(l[key] || l.date));
+  const st = statement;
+  const checks = [
+    ["Billed to tenants (rent, maintenance, charges)", st.revenue?.total, sum(dir("RECEIVABLE"), (o) => o.gross), "Expected items"],
+    ["Payable to landlords (rent, maintenance, charges)", round2((st.expenses?.rent || 0) + (st.expenses?.maintenance || 0) + (st.expenses?.otherCharges || 0)), sum(dir("PAYABLE"), (o) => o.gross), "Expected items"],
+    ["GST collected", st.tax?.gstCollected, sum(dir("RECEIVABLE"), (o) => o.taxAmount), "Expected items"],
+    ["GST paid", st.tax?.gstPaid, sum(dir("PAYABLE"), (o) => o.taxAmount), "Expected items"],
+    ["Cash received", st.cash?.received, sum(txs.filter((x) => x.direction === "RECEIVABLE"), (x) => x.amount), "Payments"],
+    ["Cash paid to landlords", st.cash?.paid, sum(txs.filter((x) => x.direction === "PAYABLE"), (x) => x.amount), "Payments"],
+    ["Electricity bills", st.expenses?.electricity, sum(led("ELECTRICITY", "billingMonth"), (l) => l.amount), "Electricity entries"],
+    ["Registration & agreement expenses", st.registration?.total, sum(led("AGREEMENT_EXPENSE"), (l) => l.amount), "Expense entries"],
+    ["Fit-out spend", st.investment?.fitOut, sum(led("EXPENSE"), (l) => l.amount), "Expense entries"],
+    ["Deposits paid to landlords", st.deposits?.paidToLandlord, sum(led("DEPOSIT").filter((l) => l.side === "OWNER" && l.entryType === "PAID"), (l) => l.amount), "Deposit entries"],
+    ["Deposits collected from tenants", st.deposits?.collectedFromTenant, sum(led("DEPOSIT").filter((l) => l.side === "TENANT" && l.entryType === "COLLECTED"), (l) => l.amount), "Deposit entries"],
+    // Integrity: the two sides of every payment agree (all time).
+    ["Cash allocated on payments = cash settled on items", sum(transactions, (x) => (x.allocations || []).reduce((a, y) => a + (Number(y.cash) || 0), 0)), sum(obligations, (o) => (o.settlements || []).reduce((a, y) => a + (Number(y.cash) || 0), 0)), "Payments vs items"],
+    ["TDS allocated on payments = TDS settled on items", sum(transactions, (x) => (x.allocations || []).reduce((a, y) => a + (Number(y.tds) || 0), 0)), sum(obligations, (o) => (o.settlements || []).reduce((a, y) => a + (Number(y.tds) || 0), 0)), "Payments vs items"],
+    // Arithmetic identities.
+    ["Contribution = revenue − operating expenses", st.contribution, round2((st.revenue?.total || 0) - (st.expenses?.total || 0)), "Identity"],
+    ["Profit / loss = contribution − registration − investment", st.profitLoss, round2((st.contribution || 0) - (st.registration?.total || 0) - (st.investment?.total || 0)), "Identity"],
+  ];
+  if (officeStatements.length) checks.push(["Offices add up to the portfolio (contribution)", st.contribution, sum(officeStatements, (o) => o.contribution), "Office statements"]);
+  const rows = checks.map(([label, shown, source, basis]) => {
+    const a = round2(shown || 0); const b = round2(source || 0);
+    return { label, shown: a, source: b, difference: round2(a - b), ok: Math.abs(a - b) < 0.5, basis };
+  });
+  const unallocated = sum(txs, (x) => (Number(x.amount) || 0) - (x.allocations || []).reduce((a, y) => a + (Number(y.cash) || 0), 0));
+  return { ok: rows.every((r) => r.ok), checks: rows, unallocatedCash: unallocated, notes: ["Other recurring costs are a monthly estimate from the office setting and are not in any transaction.", unallocated > 0.5 ? "Some payments are not yet allocated to rent items; they count in cash but not against any bill." : ""].filter(Boolean) };
 };
 
 /* Add several statements into one portfolio statement. */
@@ -621,6 +739,86 @@ const taxSummary = (obligations = [], records = []) => {
       pendingRecords: recs.filter((r) => ["PENDING", "MISMATCH"].includes(r.taxStatus)).length,
     };
   }).sort((a, b) => b.financialYear.localeCompare(a.financialYear) || a.side.localeCompare(b.side));
+};
+
+/* Quarter of the Indian financial year: Q1 Apr-Jun ... Q4 Jan-Mar (TDS returns and Form 16A run by quarter). */
+const quarterOf = (d) => `Q${Math.floor(((startOfDay(d).getUTCMonth() + 9) % 12) / 3) + 1}`;
+
+/*
+ * TDS by financial year and quarter (6.2): gross rent and charges, TDS the
+ * agreement expects, TDS actually deducted on recorded payments, the net cash
+ * received (or paid), and the certificate / challan status for that quarter.
+ * Example: rent Rs 50,000, TDS 10% = Rs 5,000, net cash Rs 45,000.
+ */
+/* A tax record's period is a quarter ("Q2") or a month ("2026-08"); does it fall in this FY quarter? */
+const periodInQuarter = (period, fy, quarter) => {
+  const p = String(period || "").trim().toUpperCase();
+  if (/^Q[1-4]/.test(p)) return p.startsWith(quarter);
+  if (/^\d{4}-\d{2}$/.test(p)) { const m = new Date(`${p}-01T00:00:00Z`); return financialYearOf(m) === fy && quarterOf(m) === quarter; }
+  return false;
+};
+const DONE = ["DEPOSITED", "CERTIFICATE_RECEIVED", "VERIFIED", "FILED"];
+
+const tdsQuarters = (obligations = [], records = []) => {
+  const map = new Map();
+  obligations.filter((o) => Number(o.tdsExpected) > 0 || Number(o.paidTds) > 0).forEach((o) => {
+    const when = o.periodStart || o.dueDate;
+    const side = o.direction === "PAYABLE" ? "OWNER" : "TENANT";
+    const fy = financialYearOf(when);
+    const q = quarterOf(when);
+    const key = `${side}:${fy}:${q}`;
+    const r = map.get(key) || { side, financialYear: fy, quarter: q, gross: 0, tdsExpected: 0, tdsDeducted: 0, netCash: 0 };
+    r.gross += Number(o.gross) || 0; r.tdsExpected += Number(o.tdsExpected) || 0; r.tdsDeducted += Number(o.paidTds) || 0; r.netCash += Number(o.paidCash) || 0;
+    map.set(key, r);
+  });
+  return [...map.values()].map((r) => {
+    const recs = records.filter((x) => x.kind === "TAX" && x.taxType === "TDS" && x.side === r.side && x.financialYear === r.financialYear && periodInQuarter(x.period, r.financialYear, r.quarter));
+    // Landlord side (7.1): our TDS is deposited month by month - count the months with a challan done.
+    const monthsDeposited = new Set(recs.filter((x) => /^\d{4}-\d{2}$/.test(String(x.period || "")) && DONE.includes(x.taxStatus)).map((x) => x.period)).size;
+    const order = ["VERIFIED", "FILED", "CERTIFICATE_RECEIVED", "DEPOSITED", "MISMATCH", "PENDING"];
+    const best = recs.map((x) => x.taxStatus).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || "";
+    return {
+      ...r,
+      gross: round2(r.gross), tdsExpected: round2(r.tdsExpected), tdsDeducted: round2(r.tdsDeducted), netCash: round2(r.netCash),
+      netReceivable: round2(r.gross - r.tdsExpected),
+      tdsDifference: round2(r.tdsExpected - r.tdsDeducted),
+      certificateStatus: best || "NONE", certificates: recs.reduce((a, x) => a + (x.attachments || []).length, 0), records: recs.length, monthsDeposited,
+    };
+  }).sort((a, b) => b.financialYear.localeCompare(a.financialYear) || b.quarter.localeCompare(a.quarter) || a.side.localeCompare(b.side));
+};
+
+/*
+ * GST by month on both sides (7.2): taxable amount, GST, total with GST, and
+ * how much of the GST has come in from tenants (collected) or gone out to
+ * landlords (paid), in proportion to what was settled on each bill. Kept
+ * apart from revenue and expenses - GST is never income or cost here.
+ */
+const gstMonths = (obligations = [], records = []) => {
+  const map = new Map();
+  obligations.filter((o) => Number(o.taxAmount) > 0).forEach((o) => {
+    const when = startOfDay(o.periodStart || o.dueDate);
+    const month = iso(when).slice(0, 7);
+    const side = o.direction === "PAYABLE" ? "OWNER" : "TENANT";
+    const key = `${side}:${month}`;
+    const r = map.get(key) || { side, month, financialYear: financialYearOf(when), taxable: 0, gst: 0, total: 0, gstSettled: 0, dueDate: o.dueDate };
+    const total = (Number(o.gross) || 0) + (Number(o.taxAmount) || 0);
+    const settled = Math.min(total, (Number(o.paidCash) || 0) + (Number(o.paidTds) || 0) + (Number(o.adjusted) || 0));
+    r.taxable += Number(o.gross) || 0; r.gst += Number(o.taxAmount) || 0; r.total += total;
+    r.gstSettled += total > 0 ? (Number(o.taxAmount) || 0) * (settled / total) : 0;
+    map.set(key, r);
+  });
+  return [...map.values()].map((r) => {
+    const recs = records.filter((x) => x.kind === "TAX" && x.taxType === "GST" && x.side === r.side && (x.period === r.month || (x.financialYear === r.financialYear && periodInQuarter(x.period, r.financialYear, quarterOf(new Date(`${r.month}-01T00:00:00Z`))))));
+    const order = ["VERIFIED", "FILED", "DEPOSITED", "CERTIFICATE_RECEIVED", "MISMATCH", "PENDING"];
+    const gst = round2(r.gst);
+    const gstSettled = round2(r.gstSettled);
+    return {
+      ...r, taxable: round2(r.taxable), gst, total: round2(r.total), gstSettled,
+      status: gstSettled >= gst - 0.5 ? (r.side === "TENANT" ? "COLLECTED" : "PAID") : gstSettled > 0 ? "PART" : (startOfDay(r.dueDate) > startOfDay(new Date()) ? "NOT_DUE" : "PENDING"),
+      recordStatus: recs.map((x) => x.taxStatus).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || "NONE",
+      records: recs.length, files: recs.reduce((a, x) => a + (x.attachments || []).length, 0),
+    };
+  }).sort((a, b) => b.month.localeCompare(a.month) || a.side.localeCompare(b.side));
 };
 
 /*
@@ -664,15 +862,17 @@ const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [
   dueSoon.forEach((v) => add(v.direction === "PAYABLE" ? "PAYABLE_DUE" : "RECEIVABLE_DUE", "medium", `${v.direction === "PAYABLE" ? "Pay landlord" : "Collect from tenant"}: ${v.label || v.chargeType}`, v.dueDate, v.balance));
   [["Owner lease", ownerAgreement], ["Tenant agreement", tenantAgreement]].forEach(([name, a]) => {
     if (!a || !["ACTIVE", "NOTICE"].includes(a.status)) return;
-    if (within(a.endDate, t, E.ALERT_WINDOWS.leaseExpiry)) add("LEASE_EXPIRY", "high", `${name} ends`, a.endDate);
+    // Already renewed (13): its end is not an expiry to act on, and no notice / renewal decision is pending.
+    const renewed = Boolean(a.renewedByAgreementId);
+    if (!renewed && within(a.endDate, t, E.ALERT_WINDOWS.leaseExpiry)) add("LEASE_EXPIRY", "high", `${name} ends`, a.endDate);
     (a.escalations || []).forEach((e) => { if (within(e.effectiveDate, t, E.ALERT_WINDOWS.escalation)) add("ESCALATION", "medium", `${name}: rent escalation`, e.effectiveDate); });
     const lockIn = a.lockInEndDate || (a.lockInMonths && (a.commencementDate || a.rentCommencementDate) ? addMonths(a.commencementDate || a.rentCommencementDate, a.lockInMonths) : null);
     if (within(lockIn, t, E.ALERT_WINDOWS.lockIn)) add("LOCK_IN_END", "medium", `${name}: lock-in ends`, lockIn);
     // The last day to give notice so the agreement ends on its end date.
     const noticeBy = a.noticeDeadlineDate || (a.endDate && a.noticePeriodMonths ? addMonths(a.endDate, -a.noticePeriodMonths) : null);
-    if (within(noticeBy, t, E.ALERT_WINDOWS.noticeDeadline)) add("NOTICE_DEADLINE", "high", `${name}: last day to give notice / decide on renewal`, noticeBy);
+    if (!renewed && within(noticeBy, t, E.ALERT_WINDOWS.noticeDeadline)) add("NOTICE_DEADLINE", "high", `${name}: last day to give notice / decide on renewal`, noticeBy);
     if (a.noticeExpiryDate && daysBetween(t, a.noticeExpiryDate) >= 0) add("NOTICE_RUNNING", "high", `${name}: notice period ends`, a.noticeExpiryDate);
-    if (within(a.renewalDecisionDate, t, E.ALERT_WINDOWS.noticeDeadline)) add("RENEWAL_DECISION", "high", `${name}: renewal decision due`, a.renewalDecisionDate);
+    if (!renewed && within(a.renewalDecisionDate, t, E.ALERT_WINDOWS.noticeDeadline)) add("RENEWAL_DECISION", "high", `${name}: renewal decision due`, a.renewalDecisionDate);
   });
   // Notice period (11): on the day it starts, and the vacancy it leads to.
   const n = tenantAgreement?.notice;
@@ -681,7 +881,7 @@ const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [
     if (since >= 0 && since <= 7) add("NOTICE_ACTIVATED", "high", "Tenant notice period has started - plan re-letting", n.activationDate);
   }
   const vacating = tenantAgreement && ["ACTIVE", "NOTICE"].includes(tenantAgreement.status) && !tenantAgreement.occupancyEndedAt
-    ? (n?.expectedVacatingDate && ["SCHEDULED", "ACTIVE"].includes(n.status) ? n.expectedVacatingDate : tenantAgreement.vacatingDate || tenantAgreement.endDate) : null;
+    ? (n?.expectedVacatingDate && ["SCHEDULED", "ACTIVE"].includes(n.status) ? n.expectedVacatingDate : tenantAgreement.vacatingDate || (tenantAgreement.renewedByAgreementId ? null : tenantAgreement.endDate)) : null;
   if (within(vacating, t, E.UPCOMING_VACANCY_DAYS)) add("UPCOMING_VACANCY", "medium", "Upcoming vacancy - tenant expected to vacate", vacating);
   // Electricity bills the company owes (5.2).
   ledger.filter((l) => l.kind === "ELECTRICITY" && l.paymentStatus !== "PAID" && l.dueDate).forEach((l) => {
@@ -709,6 +909,12 @@ const officeAlerts = ({ office, ownerAgreement, tenantAgreement, obligations = [
 };
 
 module.exports = {
+  reconcile,
+  periodInQuarter,
+  gstMonths,
+  quarterOf,
+  tdsQuarters,
+  electricityHandover,
   daysInMonth,
   monthsFrom,
   splitMonths,

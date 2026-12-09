@@ -19,13 +19,16 @@ Can the CRM pull an office's electricity bill (outstanding amount, billing perio
 | C. Manual verification workflow (built) | Portal amount recorded against each bill, difference flagged | No cost; ~2 minutes per office per month | **Use now** |
 
 ## Manual verification workflow (built into the CRM)
-1. On the office (Edit office → Electricity and running costs) save the **provider** and the **IVRS / consumer number**.
+1. On the office (Edit office → Electricity and running costs) save the **provider**, the **IVRS / consumer number** and the **board's bill page** address (for Indore: MP West Discom, https://www.mpwz.co.in/).
 2. Each month, record the building's bill: Office → *Electricity, registration & tax* → **+ Bill** (billing month, amount, due date, bill copy).
-3. Open the MP West Discom bill page, enter the IVRS number, and type the amount shown into **Portal (IVRS) → Check** on that bill (or enter it while adding the bill). The CRM records who checked and when.
-4. If the building's bill and the portal amount differ, the bill shows **"diff ₹…"** in amber, and the difference appears in the Electricity sheet of the Excel report. Take the screenshot of the portal page as an attachment on the bill.
-5. Overdue or soon-due electricity bills raise an **Electricity bill due / overdue** reminder for the Admin, Managers and the office's assigned employee.
+3. Press **Check** on that bill. The CRM shows the IVRS number and a link to the board's page. Enter the number and captcha there, then type what the portal shows:
+   - **last bill amount**, **outstanding amount**, **billing period**, **due date**, **consumer name**,
+   - and attach a screenshot of the portal page.
+4. The bill row then shows the portal figures next to the building's amount. A difference is flagged in amber ("diff ₹…"); the Excel report's Electricity sheet lists it too. Who checked and when is recorded.
+5. Unpaid bills past or near their due date raise an **Electricity bill due / overdue** reminder for the Admin, Managers and the office's assigned employee.
+6. Vacancy electricity stops counting on the tenant's electricity hand-over date (set on the tenant agreement; otherwise possession, else commencement).
 
 ## If option A is chosen later
-The bill record already has the fields an API would fill (`billingMonth`, `amount`, `dueDate`, `portalAmount`, `provider`, office `electricity.consumerNumber`), so the integration would only add a "Fetch from BBPS" button that fills `portalAmount` and the dates.
+The bill record already has the fields an API would fill (`portalAmount`, `portalOutstanding`, `portalBillingPeriod`, `portalDueDate`, `portalConsumerName`, office `electricity.consumerNumber`), so the integration would only add a "Fetch from BBPS" button that fills `portalAmount` and the dates.
 
 Sources checked: MP West Discom bill view/pay page (mpwz.co.in, IVRS + captcha); BillAvenue live biller list for MP Paschim Kshetra Vidyut Vitaran (BBPS); bill-payment guides from Bajaj Finserv and BankBazaar describing IVRS-based bill fetch through BBPS apps.

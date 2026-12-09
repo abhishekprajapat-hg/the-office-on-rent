@@ -100,6 +100,9 @@ const enterpriseAgreementSchema = new mongoose.Schema(
     noticeReceivedDate: { type: Date, default: null },
     noticeExpiryDate: { type: Date, default: null },
     vacatingDate: { type: Date, default: null },
+    // Tenant side (5.2): the day electricity becomes the tenant's, when the agreement
+    // sets one; otherwise possession, then commencement.
+    electricityHandoverDate: { type: Date, default: null },
     closeOutNotes: { type: String, trim: true, maxlength: 3000, default: "" },
     // Notice period record (11): when it starts, how long it runs, and what it changed.
     notice: {
@@ -115,6 +118,17 @@ const enterpriseAgreementSchema = new mongoose.Schema(
       recordedByName: { type: String, default: "" },
       recordedAt: { type: Date, default: null },
       activatedAt: { type: Date, default: null },
+    },
+    // Renewal chain (13): a renewal is its own agreement, linked both ways to the one it renews.
+    renewalOfAgreementId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseAgreement", default: null, index: true },
+    renewedByAgreementId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseAgreement", default: null },
+    // The Office On Rent as lessee (landlord side) / licensor (tenant side), as it stood when this agreement was made (13).
+    operator: {
+      legalName: { type: String, trim: true, default: "" },
+      pan: { type: String, trim: true, default: "" },
+      gstin: { type: String, trim: true, default: "" },
+      tan: { type: String, trim: true, default: "" },
+      address: { type: String, trim: true, default: "" },
     },
     // Occupancy ended (12.1): the agreement is closed, never deleted.
     occupancyEndedAt: { type: Date, default: null },

@@ -1,7 +1,7 @@
 /*
  * Co-working notice periods (Enhancement Nov 2026, 11). The booking board
  * keeps a client's notice on their cabins (board state); this sweep alerts
- * the Admin and Managers on the day a notice starts, once, so the cabin can
+ * the Admin, Managers and the employee who recorded it on the day a notice starts, once, so the cabin can
  * be planned for re-letting. Enterprise notices are handled by the
  * Enterprise reminder sweep.
  */
@@ -22,8 +22,10 @@ const startedNotices = (cabins = [], today = new Date()) => {
     const start = day(n.activationDate);
     if (start > t || start < weekAgo) return;
     const key = `coworking:${cabin.client.id || cabin.client.name}:${start}`;
-    const row = byClient.get(key) || { key, clientName: cabin.client.name, activationDate: start, expectedVacatingDate: day(n.expectedVacatingDate), cabins: [] };
+    const row = byClient.get(key) || { key, clientName: cabin.client.name, activationDate: start, expectedVacatingDate: day(n.expectedVacatingDate), cabins: [], responsible: [] };
     row.cabins.push(cabin.label || cabin.code);
+    // The employee who recorded the notice is the responsible one for it (11).
+    if (/^[a-f0-9]{24}$/i.test(String(n.recordedById || "")) && !row.responsible.includes(String(n.recordedById))) row.responsible.push(String(n.recordedById));
     byClient.set(key, row);
   });
   return [...byClient.values()];
@@ -40,16 +42,19 @@ const runCoworkingNoticeAlerts = async ({ today = new Date() } = {}) => {
     // eslint-disable-next-line no-await-in-loop
     const users = await User.find({ companyId: board.companyId, role: { $in: ["ADMIN", "MANAGER"] }, isActive: { $ne: false } }).select("_id").lean();
     for (const n of notices) {
+      // eslint-disable-next-line no-await-in-loop
+      const staff = n.responsible.length ? await User.find({ _id: { $in: n.responsible }, companyId: board.companyId, isActive: { $ne: false } }).select("_id").lean() : [];
+      const to = [...new Set([...users, ...staff].map((u) => String(u._id)))];
       const message = `${n.clientName}'s notice period has started (${n.cabins.join(", ")}); expected to vacate ${n.expectedVacatingDate}`;
       try {
         // eslint-disable-next-line no-await-in-loop
-        await NoticeAlertLog.create({ companyId: board.companyId, key: n.key, module: "COWORKING", message, sentTo: users.map((u) => u._id) });
+        await NoticeAlertLog.create({ companyId: board.companyId, key: n.key, module: "COWORKING", message, sentTo: to });
       } catch (error) {
         if (error.code === 11000) continue;
         throw error;
       }
       sent += 1;
-      push.sendToUsers(users.map((u) => String(u._id)), { title: "Co-working notice period started", body: message, url: "/coworking/booking-board", tag: `coworking-notice-${n.key}` }).catch(() => {});
+      push.sendToUsers(to, { title: "Co-working notice period started", body: message, url: "/coworking/booking-board", tag: `coworking-notice-${n.key}` }).catch(() => {});
     }
   }
   return { sent };

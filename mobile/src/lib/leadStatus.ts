@@ -26,6 +26,7 @@ export const LEAD_STATUS: Record<string, StatusMeta> = {
   CLOSED: { label: "Closed", tone: "success" },
   LOST: { label: "Lost", tone: "neutral" },
   INVALID: { label: "Invalid", tone: "neutral" },
+  REQUIREMENT_FULFILLED: { label: "Requirement Fulfil", tone: "neutral" },
   OWNER: { label: "Owner", tone: "neutral" },
   BROKER: { label: "Broker", tone: "neutral" },
 };

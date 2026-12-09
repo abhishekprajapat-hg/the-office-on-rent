@@ -41,8 +41,12 @@ export const runEnterpriseReminders = async () => (await api.post("/enterprise/r
 /* Enhancement Nov 2026: buildings, landlord KYC, notice period, ending an occupancy, occupancy history. */
 export const listEnterpriseBuildings = async () => (await api.get("/enterprise/buildings")).data;
 export const getOwnerKyc = async (id) => (await api.get(`/enterprise/owners/${id}/kyc`)).data;
+export const getOperator = async () => (await api.get("/enterprise/operator")).data;
+export const updateOperator = async (payload) => (await api.patch("/enterprise/operator", payload)).data;
+export const renewAgreement = async (agreementId, payload) => (await api.post(`/enterprise/agreements/${agreementId}/renew`, payload)).data;
 export const recordNotice = async (agreementId, payload) => (await api.post(`/enterprise/agreements/${agreementId}/notice`, payload)).data;
 export const endOccupancy = async (officeId, payload) => (await api.post(`/enterprise/offices/${officeId}/end-occupancy`, payload)).data;
 export const getOccupancyHistory = async (params) => (await api.get("/enterprise/occupancy", { params })).data;
 export const getOwnerDetail = async (id) => (await api.get(`/enterprise/owners/${id}/detail`)).data;
 export const getTenantDetail = async (id) => (await api.get(`/enterprise/tenants/${id}/detail`)).data;
+export const updateEnterpriseBuilding = async (id, payload) => (await api.patch(`/enterprise/buildings/${id}`, payload)).data;

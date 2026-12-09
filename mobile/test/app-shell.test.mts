@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectionNotice, isServerDownStatus } from "../src/lib/connection.ts";
+import { connectionNotice, isPushSetupError, isServerDownStatus } from "../src/lib/connection.ts";
 import { STATUS_COPY, statusKindOf } from "../src/lib/statusKind.ts";
 import { pushProblem, pushStatusLabel } from "../src/lib/pushStatus.ts";
 
@@ -11,6 +11,14 @@ test("connection strip picks the worst problem", () => {
   assert.equal(connectionNotice({ online: true, slow: true, serverDown: false })?.kind, "slow");
   assert.ok([502, 503, 504].every(isServerDownStatus));
   assert.ok(![200, 400, 401, 404, 500].some(isServerDownStatus));
+});
+
+test("push setup errors do not make the whole CRM look unavailable", () => {
+  assert.equal(isPushSetupError(503, "/push/subscribe", "Android push is not configured on this server"), true);
+  assert.equal(isPushSetupError(503, "/push/subscribe", "Push notifications are not configured on the server"), true);
+  assert.equal(isPushSetupError(503, "/push/subscribe", "Service unavailable"), false);
+  assert.equal(isPushSetupError(503, "/leads", "Android push is not configured on this server"), false);
+  assert.equal(isPushSetupError(502, "/push/subscribe", "Android push is not configured on this server"), false);
 });
 
 test("failures map to the right status page", () => {

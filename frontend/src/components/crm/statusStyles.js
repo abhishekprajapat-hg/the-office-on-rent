@@ -81,6 +81,11 @@ export const STATUS_STYLES = {
     label: "Invalid",
     tone: "slate",
   },
+  // The client's requirement is met (elsewhere, or no longer needed) - nothing left to follow up.
+  REQUIREMENT_FULFILLED: {
+    label: "Requirement Fulfil",
+    tone: "slate",
+  },
   // Not a buyer - describes who the contact is, not a pipeline stage.
   OWNER: {
     label: "Owner",

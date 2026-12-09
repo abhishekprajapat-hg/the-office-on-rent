@@ -117,6 +117,7 @@ const LEAD_STATUS_PATTERNS = [
   { status: "REQUESTED", aliases: ["requested"] },
   { status: "CLOSED", aliases: ["closed", "won", "converted"] },
   { status: "LOST", aliases: ["lost"] },
+  { status: "REQUIREMENT_FULFILLED", aliases: ["requirement fulfil", "requirement fulfilled", "fulfilled"] },
   { status: "NEW", aliases: ["new"] },
 ];
 
@@ -1136,7 +1137,7 @@ const getHotLeadScore = (lead) => {
 
 const buildHotLeadRows = (leads, limit) =>
   (leads || [])
-    .filter((lead) => !["CLOSED", "LOST"].includes(String(lead?.status || "").toUpperCase()))
+    .filter((lead) => !["CLOSED", "LOST", "REQUIREMENT_FULFILLED"].includes(String(lead?.status || "").toUpperCase()))
     .map((lead) => ({
       lead,
       score: getHotLeadScore(lead),

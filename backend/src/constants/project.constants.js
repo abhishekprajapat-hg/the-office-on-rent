@@ -208,8 +208,6 @@ const PROJECT_CHARGE_PRESETS = ["MAINTENANCE", "CLUB_HOUSE", "ELECTRICITY", "PAR
 const PROJECT_COMMON_REQUIRED_CREATE_FIELDS = [
   "projectCategory",
   "projectName",
-  "totalLandArea",
-  "startingRate",
   "currentRate",
   "status",
 ];
@@ -229,7 +227,7 @@ const PROJECT_BUILDING_REQUIRED_CREATE_FIELDS = [
 ];
 
 // Additional fields required only for Commercial projects.
-const PROJECT_COMMERCIAL_REQUIRED_CREATE_FIELDS = ["totalFloors", "officesPerFloor"];
+const PROJECT_COMMERCIAL_REQUIRED_CREATE_FIELDS = ["totalFloors"];
 
 module.exports = {
   PROJECT_CATEGORIES,

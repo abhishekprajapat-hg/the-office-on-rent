@@ -110,7 +110,8 @@ test("4.2 escalation: % every N years, revised rent worked out, history kept", (
   // Every 2 years; and removing the rule removes only its rows.
   assert.equal(F.expandEscalationRule({ ...a, escalationRule: { percent: 10, everyMonths: 24, firstEffectiveDate: d("2026-12-01") } }).length, 2);
   const cleared = ent.deriveAgreement({ ...withRows, escalationRule: { percent: null } }, {});
-  assert.ok(cleared.escalations.every((e) => !e.auto));
+  // Removing the rule drops only its future rows; any already in effect stay as history.
+  assert.ok(cleared.escalations.filter((e) => e.auto).every((e) => new Date(e.effectiveDate) <= new Date()));
   // The schedule bills the revised rent.
   const rent = F.buildSchedule(withRows).filter((r) => r.chargeType === "RENT");
   assert.equal(rent.find((r) => day(r.periodStart) === "2026-12-01").gross, 31500);
@@ -419,4 +420,383 @@ test("owners and tenants open a page with all their details; the Agreements and 
   assert.match(src("routes/enterprise.routes.js"), /router\.get\("\/owners\/:id\/detail"/);
   assert.match(src("routes/enterprise.routes.js"), /router\.get\("\/tenants\/:id\/detail"/);
   assert.equal(typeof ent.partyDetail, "function");
+});
+
+test("2.2 one building record, many units: units link to the Database Building; edits go to every unit", async () => {
+  const Building = require("../src/models/Building");
+  const Office = require("../src/models/EnterpriseOffice");
+  const DbCounter = require("../src/models/DbCounter");
+  assert.equal(Office.schema.path("buildingId").options.ref, "Building");
+  const saved = [];
+  const store = [{ _id: "6b0000000000000000000001", name: "Aditya Gateway", aliases: ["AG Tower"], address: "MR-10, Indore" }];
+  const doc = (b) => ({ ...b, save: async function save() { saved.push(this.name); return this; } });
+  const orig = { find: Building.find, findOne: Building.findOne, findById: Building.findById, next: DbCounter.nextCode, proto: Building.prototype.save };
+  Building.find = () => ({ select: () => ({ lean: async () => store }) });
+  Building.findById = async (id) => doc(store.find((b) => b._id === String(id)));
+  Building.findOne = async (q) => (store.find((b) => b._id === String(q._id)) ? doc(store.find((b) => b._id === String(q._id))) : null);
+  DbCounter.nextCode = async () => "BLD-0099";
+  Building.prototype.save = async function save() { saved.push(`new:${this.name}`); return this; };
+  try {
+    const user = { companyId: "c1", _id: "u1" };
+    // Typing the name of a building on file (any case, or an alias) links that record and takes its address.
+    const a = await ent.resolveBuilding({ user, clean: { name: "aditya  GATEWAY", address: "typed elsewhere", unit: "607A" } });
+    assert.equal(String(a.buildingId), "6b0000000000000000000001");
+    assert.equal(a.name, "Aditya Gateway");
+    assert.equal(a.address, "MR-10, Indore");
+    assert.equal(a.unit, "607A", "the unit keeps its own number");
+    const b = await ent.resolveBuilding({ user, clean: { name: "AG Tower", address: "", unit: "807B" } });
+    assert.equal(String(b.buildingId), String(a.buildingId), "607A and 807B share one building record");
+    // Choosing the building by id works the same way.
+    const c = await ent.resolveBuilding({ user, clean: { buildingId: "6b0000000000000000000001", name: "x", unit: "301C" } });
+    assert.equal(c.name, "Aditya Gateway");
+    // A new name creates the building record once.
+    const d2 = await ent.resolveBuilding({ user, clean: { name: "Gravity Mall", address: "Vijay Nagar, Indore", unit: "402D" } });
+    assert.ok(saved.includes("new:Gravity Mall"));
+    assert.equal(d2.address, "Vijay Nagar, Indore");
+  } finally {
+    Object.assign(Building, { find: orig.find, findOne: orig.findOne, findById: orig.findById });
+    DbCounter.nextCode = orig.next; Building.prototype.save = orig.proto;
+  }
+  const routes = src("routes/enterprise.routes.js");
+  assert.match(routes, /router\.patch\("\/buildings\/:id"/);
+  assert.match(src("server.js"), /linkOfficesToBuildings/);
+  assert.match(src("services/database.service.js"), /enterpriseUnits/);
+  const ws = front("modules/enterprise/EnterpriseWorkspacePage.jsx");
+  assert.match(ws, /Edit building/);
+  assert.match(ws, /Add unit/);
+});
+
+test("3 landlord area: lease agreements with renewals in the KYC area; file links only for authorised users; changes audited", () => {
+  const routes = src("routes/enterprise.routes.js");
+  assert.match(routes, /redactFiles\(req\.user, await ent\.ownerKyc/);
+  assert.match(routes, /redactFiles\(req\.user, await ent\.partyDetail\(\{ user: req\.user, kind: "owner"/);
+  assert.match(routes, /ENTERPRISE_OWNER_UPDATED/);
+  assert.match(routes, /ENTERPRISE_OWNER_KYC_VIEWED/);
+  assert.match(routes, /ENTERPRISE_DOCUMENT_UPLOADED/);
+  assert.match(routes, /ENTERPRISE_DOCUMENT_REVIEWED/);
+  assert.ok(require("../src/models/EnterpriseOwner").schema.path("history"), "owner profile changes are kept");
+  const svc = src("services/enterprise.service.js");
+  assert.match(svc, /leaseAgreements: leases\.map/);
+  assert.match(svc, /owner\.history\.push\(\{ \.\.\.by\(user\), changes, before/);
+  const ui = front("modules/enterprise/enterpriseForms.jsx");
+  assert.match(ui, /Lease agreements · /);
+  assert.match(ui, /uploaded version/);
+  for (const t of ["LEASE_DEED", "RENEWAL", "SUPPLEMENTARY"]) assert.match(front("modules/enterprise/enterpriseDocUpload.js"), new RegExp(`value: "${t}"`));
+  const access = require("../src/services/documentAccess.service");
+  assert.ok(access.canDownloadClientDocuments({ role: "ADMIN" }));
+  assert.ok(!access.canDownloadClientDocuments({ role: "MANAGER" }), "a manager without the download right sees statuses, not files");
+});
+
+test("4.2 escalations already in effect stay as history when the rule changes; 4.3 only managers correct worked-out dates; 4.4 lease papers link the landlord", () => {
+  const a = owner({ endDate: d("2030-11-30"), escalationRule: { percent: 5, everyMonths: 12, firstEffectiveDate: d("2026-12-01") } });
+  const firstRun = F.mergeEscalations(a, { today: d("2026-06-01") });
+  // A year later the rule is changed to 10% every 2 years: Dec 2026 and Dec 2027 have happened and stay at 5%.
+  const changed = F.mergeEscalations({ ...a, escalations: firstRun, escalationRule: { percent: 10, everyMonths: 24, firstEffectiveDate: d("2026-12-01") } }, { today: d("2028-01-15") });
+  const rows = changed.map((e) => `${day(e.effectiveDate)}:${e.value}`);
+  assert.deepEqual(rows, ["2026-12-01:5", "2027-12-01:5", "2028-12-01:10"]);
+  assert.equal(F.rentOn({ ...a, escalations: changed }, d("2028-01-15")), 33075, "the rent already paid is not recalculated");
+  const start = d("2026-01-01");
+  const typed = { commencementDate: start, tenureMonths: 35, endDate: d("2028-12-15"), lockInMonths: 11, lockInEndDate: d("2026-11-30") };
+  assert.throws(() => ent.checkDateCorrections({ role: "EXECUTIVE" }, typed), /Only an Admin or Manager/);
+  assert.deepEqual(ent.checkDateCorrections({ role: "MANAGER" }, typed), ["expiry date"]);
+  assert.deepEqual(ent.checkDateCorrections({ role: "EXECUTIVE" }, { ...typed, endDate: d("2028-11-30") }), [], "worked-out dates need no rights");
+  assert.match(src("services/enterprise.service.js"), /if \(a\.side === "OWNER"\) query\.ownerId = a\.enterpriseOwnerId/);
+  assert.match(front("modules/enterprise/EnterpriseOfficePage.jsx"), /Mark paid<\/Btn> : null\) },\n        \]\} \/>\n        \{regs\.some/);
+  assert.match(front("modules/enterprise/enterpriseForms.jsx"), /const MaintenanceFields/);
+});
+
+test("5 electricity: connection cost shown in setup investment; hand-over date from the agreement; full portal check recorded", () => {
+  const office = { electricity: { applicable: true, monthlyAmount: 1500 } };
+  const t = tenant({ commencementDate: d("2026-04-01"), possessionDate: d("2026-03-20"), electricityHandoverDate: d("2026-03-10") });
+  assert.equal(F.monthlyHoldingCost({ office, ownerAgreement: owner(), tenantAgreement: t, date: d("2026-03-12") }).electricity, 0, "the agreement's hand-over date wins");
+  assert.equal(F.monthlyHoldingCost({ office, ownerAgreement: owner(), tenantAgreement: t, date: d("2026-03-09") }).electricity, 1500);
+  const noPossession = tenant({ commencementDate: d("2026-04-01"), possessionDate: null });
+  assert.equal(day(F.electricityHandover(noPossession)), "2026-04-01", "falls back to commencement");
+  assert.equal(F.electricityHandover({ ...noPossession, status: "DRAFT" }), null, "a draft agreement hands nothing over");
+  const L = require("../src/models/EnterpriseLedgerEntry").schema;
+  for (const f of ["portalAmount", "portalOutstanding", "portalBillingPeriod", "portalDueDate", "portalConsumerName"]) assert.ok(L.path(f), f);
+  assert.ok(require("../src/models/EnterpriseOffice").schema.path("electricity.portalUrl"));
+  assert.ok(require("../src/models/EnterpriseAgreement").schema.path("electricityHandoverDate"));
+  const page = front("modules/enterprise/EnterpriseOfficePage.jsx");
+  assert.match(page, /Total setup investment/);
+  assert.match(front("modules/enterprise/enterpriseForms.jsx"), /const PortalCheckDialog/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "..", "docs", "IVRS_ELECTRICITY_FEASIBILITY.md"), "utf8"), /outstanding amount/);
+});
+
+test("6.2 TDS by quarter: ₹50,000 rent, 10% TDS = ₹5,000, net ₹45,000; deducted vs expected; certificate status per quarter", () => {
+  const ob = (start, paidCash, paidTds) => ({ direction: "RECEIVABLE", periodStart: d(start), dueDate: d(start), gross: 50000, tdsExpected: 5000, paidCash, paidTds });
+  const rows = F.tdsQuarters([ob("2026-04-01", 45000, 5000), ob("2026-05-01", 45000, 5000), ob("2026-06-01", 50000, 0), ob("2026-07-01", 0, 0)], [
+    { kind: "TAX", taxType: "TDS", side: "TENANT", financialYear: "2026-27", period: "Q1", taxStatus: "CERTIFICATE_RECEIVED", attachments: [{ url: "x" }] },
+  ]);
+  const q1 = rows.find((r) => r.quarter === "Q1");
+  assert.deepEqual([q1.gross, q1.tdsExpected, q1.netReceivable, q1.tdsDeducted, q1.netCash, q1.tdsDifference], [150000, 15000, 135000, 10000, 140000, 5000], "June's TDS was not deducted - flagged short");
+  assert.equal(q1.certificateStatus, "CERTIFICATE_RECEIVED");
+  assert.equal(q1.certificates, 1);
+  assert.equal(rows.find((r) => r.quarter === "Q2").certificateStatus, "NONE");
+  assert.deepEqual([F.quarterOf(d("2026-04-30")), F.quarterOf(d("2026-10-01")), F.quarterOf(d("2027-03-31"))], ["Q1", "Q3", "Q4"]);
+  assert.match(front("modules/enterprise/enterpriseForms.jsx"), /role: "ESCALATION", name: tenant\.escalationName/);
+  assert.match(front("modules/enterprise/enterpriseForms.jsx"), /\{ role: "ESCALATION", name: "", designation: "", phone: "", email: "" \}/);
+  assert.match(front("modules/enterprise/EnterprisePartyPage.jsx"), /TDS deducted by this tenant/);
+});
+
+/* ---- Section 7: landlord-side TDS and GST on both sides ---- */
+test("7.1 landlord TDS: 30,000 lease, 10% -> 3,000 TDS, 27,000 net; monthly challans counted", () => {
+  const ob = (m, paid) => ({ direction: "PAYABLE", periodStart: new Date(`2026-${m}-01T00:00:00Z`), dueDate: new Date(`2026-${m}-05T00:00:00Z`), gross: 30000, tdsExpected: 3000, paidTds: paid ? 3000 : 0, paidCash: paid ? 27000 : 0, taxAmount: 0 });
+  const recs = [
+    { kind: "TAX", taxType: "TDS", side: "OWNER", financialYear: "2026-27", period: "2026-07", taxStatus: "DEPOSITED", attachments: [{ url: "x" }] },
+    { kind: "TAX", taxType: "TDS", side: "OWNER", financialYear: "2026-27", period: "2026-08", taxStatus: "PENDING" },
+    { kind: "TAX", taxType: "TDS", side: "TENANT", financialYear: "2026-27", period: "2026-07", taxStatus: "DEPOSITED" },
+  ];
+  const [q] = F.tdsQuarters([ob("07", true), ob("08", true), ob("09", false)], recs);
+  assert.equal(q.side, "OWNER"); assert.equal(q.quarter, "Q2");
+  assert.equal(q.gross, 90000); assert.equal(q.tdsExpected, 9000); assert.equal(q.netReceivable, 81000);
+  assert.equal(q.tdsDeducted, 6000); assert.equal(q.netCash, 54000);
+  assert.equal(q.records, 2); assert.equal(q.monthsDeposited, 1); assert.equal(q.certificateStatus, "DEPOSITED");
+  assert.equal(F.periodInQuarter("2027-02", "2026-27", "Q4"), true);
+  assert.equal(F.periodInQuarter("2026-02", "2026-27", "Q4"), false);
+});
+
+test("7.2 GST by month on both sides, with collected / paid / part / pending status", () => {
+  const past = (m) => new Date(`2026-${m}-01T00:00:00Z`);
+  const obs = [
+    { direction: "RECEIVABLE", periodStart: past("08"), dueDate: past("08"), gross: 50000, taxAmount: 9000, paidCash: 54000, paidTds: 5000, adjusted: 0 },
+    { direction: "RECEIVABLE", periodStart: past("09"), dueDate: past("09"), gross: 50000, taxAmount: 9000, paidCash: 29500, paidTds: 0, adjusted: 0 },
+    { direction: "PAYABLE", periodStart: past("08"), dueDate: past("08"), gross: 30000, taxAmount: 5400, paidCash: 0, paidTds: 0, adjusted: 0 },
+    { direction: "PAYABLE", periodStart: past("08"), dueDate: past("08"), gross: 30000, taxAmount: 0, paidCash: 30000 },
+  ];
+  const rows = F.gstMonths(obs, [{ kind: "TAX", taxType: "GST", side: "TENANT", financialYear: "2026-27", period: "2026-08", taxStatus: "FILED", attachments: [{}, {}] }]);
+  const get = (s, m) => rows.find((r) => r.side === s && r.month === m);
+  const aug = get("TENANT", "2026-08");
+  assert.deepEqual([aug.taxable, aug.gst, aug.total, aug.status, aug.recordStatus, aug.files], [50000, 9000, 59000, "COLLECTED", "FILED", 2]);
+  assert.equal(get("TENANT", "2026-09").status, "PART"); assert.equal(get("TENANT", "2026-09").gstSettled, 4500);
+  const own = get("OWNER", "2026-08");
+  assert.deepEqual([own.taxable, own.gst, own.total, own.status, own.recordStatus], [30000, 5400, 35400, "PENDING", "NONE"]);
+  assert.equal(rows.length, 3, "a bill without GST adds no GST row");
+});
+
+test("7 GST and TDS never hardcoded: rates come from the agreement only", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../src/services/enterpriseFinance.service.js"), "utf8");
+  assert.doesNotMatch(src, /(gst|tds)(Rate|Percent)\s*[:=]\s*\d/i);
+});
+
+/* ---- Section 8 re-check: holding cost per status period, current vacancy, liability vs income ---- */
+test("8.2 each status period is costed on its own dates and lease terms; the current vacancy is shown apart", () => {
+  const office = { operationalStatus: "READY_VACANT", otherMonthlyExpense: 500, electricity: { applicable: true, monthlyAmount: 1500 }, statusHistory: [
+    { status: "FIT_OUT", from: d("2026-01-01"), to: d("2026-01-31") },
+    { status: "OCCUPIED", from: d("2026-02-01"), to: d("2026-02-28") },
+    { status: "VACANT", from: d("2026-03-01"), to: d("2026-03-31") },
+    { status: "READY_VACANT", from: d("2026-04-01") },
+  ] };
+  const free = owner({ rentFreePeriods: [{ startDate: d("2026-01-01"), endDate: d("2026-01-31") }] });
+  const v = F.vacancyCost({ office, ownerAgreement: free, today: d("2026-04-30") });
+  assert.deepEqual(v.byStatus.map((r) => [r.status, r.days, r.rentFreeDays, r.rent, r.total]), [
+    ["FIT_OUT", 31, 31, 0, 6000],
+    ["VACANT", 31, 0, 30000, 36000],
+    ["READY_VACANT", 30, 0, 30000, 36000],
+  ], "rent-free fit-out costs no rent; the occupied month is not vacancy");
+  assert.equal(v.accumulated, 78000);
+  assert.deepEqual([v.current.days, v.current.accumulated, day(v.current.since)], [61, 72000, "2026-03-01"], "current stretch starts after the last tenant left");
+  const ds = src("services/enterprise.service.js");
+  assert.match(ds, /rentOnEmptyOffices/);
+  assert.match(front("modules/enterprise/EnterpriseDashboard.jsx"), /Rent liability vs rental income/);
+});
+
+/* ---- Section 9: fit-out budget by head, approval, variance, bills, total setup investment ---- */
+test("9 fit-out: budget by head with variance, bills counted, connection never counted twice", () => {
+  const office = { electricityConnection: "NO", electricityConnectionCost: 25000, fitOutBudget: null,
+    fitOutBudgetLines: [{ category: "INTERIORS", amount: 200000 }, { category: "FURNITURE", amount: 100000 }, { category: "CIVIL", amount: 50000 }],
+    fitOutBudgetApproval: { byName: "Asha", at: d("2026-03-01") } };
+  const exp = [
+    { kind: "EXPENSE", category: "INTERIORS", amount: 210000, amountPaid: 210000, attachments: [{ url: "a" }] },
+    { kind: "EXPENSE", category: "FURNITURE", amount: 90000, amountPaid: 0, attachments: [] },
+    { kind: "EXPENSE", category: "ELECTRICAL", amount: 30000, amountPaid: 30000, attachments: [{ url: "b" }] },
+  ];
+  const f = F.fitOutSummary(office, exp);
+  assert.equal(f.budget, 350000, "no total given: the heads add up to the budget");
+  assert.equal(f.actual, 330000);
+  assert.equal(f.electricityConnection, 25000);
+  assert.equal(f.totalInvestment, 355000);
+  assert.equal(f.totalVariance, -5000);
+  assert.equal(f.withoutBill, 1);
+  assert.equal(f.approval.byName, "Asha");
+  const row = (c) => f.categories.find((r) => r.category === c);
+  assert.deepEqual([row("INTERIORS").variance, row("FURNITURE").variance, row("CIVIL").actual, row("ELECTRICAL").budget, row("ELECTRICITY_CONNECTION").actual], [-10000, 10000, 0, null, 25000]);
+  // The connection bill entered as an expense replaces the office's cost field - not added again.
+  const both = F.fitOutSummary(office, [...exp, { kind: "EXPENSE", category: "ELECTRICITY_CONNECTION", amount: 25000, attachments: [] }]);
+  assert.equal(both.totalInvestment, 355000);
+  assert.equal(both.electricityConnection, 25000);
+  const st = F.officeStatement({ office, ledger: [{ kind: "EXPENSE", category: "ELECTRICITY_CONNECTION", amount: 25000, date: d("2026-03-01") }], today: d("2026-04-01") });
+  assert.equal(st.investment.total, 25000);
+  const svc = src("services/enterprise.service.js");
+  assert.match(svc, /Only Admin or Manager can approve or change the fit-out budget/);
+  assert.match(svc, /setupInvestment: s\.fitOut\.totalInvestment/);
+  assert.match(front("modules/enterprise/EnterpriseDashboard.jsx"), /Total setup investment/);
+});
+
+/* ---- Section 10 re-check: any month / FY quarter filter; dashboard groups kept apart ---- */
+test("10.4 filters: a chosen month, a chosen FY quarter, a financial year, custom dates", () => {
+  const today = d("2026-12-04");
+  const r = (q) => { const x = ent.periodRange(q, today); return [day(x.from), day(x.to)]; };
+  assert.deepEqual(r({ period: "MONTH", month: "2026-02" }), ["2026-02-01", "2026-02-28"]);
+  assert.deepEqual(r({ period: "MONTH" }), ["2026-12-01", "2026-12-31"]);
+  assert.deepEqual(r({ period: "QUARTER", financialYear: "2026-27", quarter: "Q1" }), ["2026-04-01", "2026-06-30"]);
+  assert.deepEqual(r({ period: "QUARTER", financialYear: "2026-27", quarter: "Q4" }), ["2027-01-01", "2027-03-31"]);
+  assert.deepEqual(r({ period: "QUARTER" }), ["2026-10-01", "2026-12-31"]);
+  assert.deepEqual(r({ period: "FY", financialYear: "2025-26" }), ["2025-04-01", "2026-03-31"]);
+  assert.deepEqual(r({ period: "CUSTOM", from: "2026-05-10", to: "2026-06-15" }), ["2026-05-10", "2026-06-15"]);
+  assert.throws(() => ent.periodRange({ period: "QUARTER", quarter: "Q5" }, today));
+  const dash = front("modules/enterprise/EnterpriseDashboard.jsx");
+  for (const g of ["Rental revenue", "Operating expenses", "Tax liabilities and credits", "Cash", "Security deposits", "Capital investment", "Contribution and profit / loss"]) assert.ok(dash.includes(`title="${g}"`), g);
+});
+
+/* ---- Section 11 re-check: co-working notice gets months, given-by, document, and the responsible employee ---- */
+test("11 co-working notice: months or days, document, given by; the recording employee is alerted with management", () => {
+  const { startedNotices } = require("../src/services/coworkingNotice.service");
+  const id = "5f8d0d55b54764421b7156c3";
+  const cabins = [
+    { code: "C1", label: "Cabin 1", client: { id: "c1", name: "Acme" }, contract: { notice: { activationDate: "2026-12-01", durationMonths: 1, expectedVacatingDate: "2026-12-31", status: "ACTIVE", recordedById: id } } },
+    { code: "C2", label: "Cabin 2", client: { id: "c1", name: "Acme" }, contract: { notice: { activationDate: "2026-12-01", durationMonths: 1, expectedVacatingDate: "2026-12-31", status: "ACTIVE", recordedById: id } } },
+  ];
+  const [n] = startedNotices(cabins, d("2026-12-01"));
+  assert.deepEqual([n.cabins, n.responsible, n.expectedVacatingDate], [["Cabin 1", "Cabin 2"], [id], "2026-12-31"]);
+  assert.equal(require("node:path") && front("modules/coworking/booking/boardStore.js").includes("durationMonths: months"), true);
+  const panel = front("modules/coworking/booking/components/CabinDetailPanel.jsx");
+  assert.match(panel, /Notice document \(letter \/ email\)/);
+  assert.match(panel, /Notice given by/);
+  assert.match(panel, /<option value="MONTHS">months<\/option>/);
+  assert.match(src("services/coworkingNotice.service.js"), /sentTo: to/);
+});
+
+/* ---- Section 12 re-check: TDS/GST per period; co-working keeps the whole agreement of each stay ---- */
+test("12 history: TDS/GST records stay with their period; co-working stays keep the full agreement and open the former client", () => {
+  const rows = ent.occupancyRows({
+    agreements: [tenant({ _id: "b", tenantId: "t2", commencementDate: d("2026-01-01"), endDate: d("2026-12-31"), status: "TERMINATED", notice: { status: "COMPLETED", activationDate: d("2026-11-01"), expectedVacatingDate: d("2026-11-30"), documentId: "doc1" } })].map((a) => ({ ...a, officeId: "o" })),
+    tenants: [{ _id: "t2", legalName: "XYZ Solutions" }], obligations: [], transactions: [],
+    ledger: [{ kind: "TAX", taxType: "TDS", side: "TENANT", agreementId: "b" }, { kind: "TAX", taxType: "GST", side: "TENANT", agreementId: "b" }, { kind: "TAX", agreementId: "other" }],
+    today: d("2026-12-15"),
+  });
+  assert.equal(rows[0].taxRecords, 2);
+  assert.equal(rows[0].noticeDocument, true);
+  const board = front("modules/coworking/booking/boardStore.js");
+  assert.match(board, /contract: JSON\.parse\(JSON\.stringify\(cabin\.contract\)\)/, "the whole agreement is copied, not shared with the next client");
+  assert.match(board, /archiveClient\(item, action\.reason\)/);
+  assert.match(front("modules/coworking/booking/components/CabinDetailPanel.jsx"), /onOpenFormerClient\?\.\(/);
+  assert.match(front("modules/coworking/clients/components/ClientProfile.jsx"), /Stay details/);
+  assert.match(front("modules/enterprise/EnterpriseOfficePage.jsx"), /to=\{`\/enterprise\/tenants\/\$\{r\.tenantId\}`\}/);
+});
+
+/* ---- Section 13: linked records - renewals as their own linked agreement, the operator on every agreement ---- */
+test("13 renewal: a new agreement linked to the old, terms carried, rent as at the end, deposit follows the chain", () => {
+  const old = owner({ _id: "old1", agreementCode: "MLA-0001", enterpriseOwnerId: "o1", commencementDate: d("2025-12-01"), endDate: d("2028-11-30"), tenureMonths: 36, lockInMonths: 12, baseRent: 30000, escalationRule: { percent: 5, everyMonths: 12, firstEffectiveDate: d("2026-12-01") }, depositRequired: 90000, tdsPercent: 10, taxConfirmed: true, taxApprovalRef: "CA-1" });
+  const body = ent.renewalBody(old, { tenureMonths: 24 });
+  assert.equal(day(body.commencementDate), "2028-12-01");
+  assert.equal(body.baseRent, F.rentOn(old, d("2028-11-30")));
+  assert.equal(body.tenureMonths, 24);
+  assert.deepEqual([body.depositRequired, body.tdsPercent, body.taxApprovalRef, body.enterpriseOwnerId, body.status], [90000, 10, "CA-1", "o1", "DRAFT"]);
+  assert.equal(day(body.escalationRule.firstEffectiveDate), "2029-12-01", "escalation restarts from the renewal's own start");
+  const clean = ent.sanitizeAgreement({ ...body }, { side: "OWNER" });
+  const derived = ent.deriveAgreement(clean, {});
+  assert.equal(day(derived.endDate), "2030-11-30");
+  assert.throws(() => ent.renewalBody({ ...old, endDate: null }, {}), /start date/);
+  // The deposit paid under the first agreement is still held once the renewal takes over.
+  const chain = ent.renewalChain([{ _id: "a1" }, { _id: "a2", renewalOfAgreementId: "a1" }, { _id: "a3", renewalOfAgreementId: "a2" }], { _id: "a3", renewalOfAgreementId: "a2" });
+  assert.deepEqual(chain, ["a3", "a2", "a1"]);
+  const dep = F.depositLedger([{ side: "OWNER", entryType: "PAID", amount: 90000, agreementId: "a1", date: d("2025-12-01") }], "OWNER", 90000, chain);
+  assert.equal(dep.outstanding, 90000);
+});
+
+test("13 data relationships: operator on agreements, renewal links, linked-records summary, audited routes", () => {
+  const model = src("models/EnterpriseAgreement.js");
+  assert.match(model, /renewalOfAgreementId: \{ type: mongoose\.Schema\.Types\.ObjectId, ref: "EnterpriseAgreement"/);
+  assert.match(model, /renewedByAgreementId/);
+  assert.match(model, /operator: \{/);
+  const svc = src("services/enterprise.service.js");
+  assert.match(svc, /operator: await getOperator\(user\.companyId\)/, "operator copied onto each agreement");
+  assert.match(svc, /await switchDueRenewals\(\{ companyId: cid, today \}\)/, "renewals take over on their start date");
+  for (const k of ["building", "landlord", "ownerAgreements", "tenantAgreements", "renewals", "notices", "transactions", "deposits", "electricityBills", "fitOutExpenses", "registrationExpenses", "taxRecords", "documents"]) assert.ok(svc.includes(`${k}:`), k);
+  assert.match(svc, /Only Admin or Manager can change the operator details/);
+  const routes = src("routes/enterprise.routes.js");
+  assert.match(routes, /ENTERPRISE_AGREEMENT_RENEWED/);
+  assert.match(routes, /ENTERPRISE_OPERATOR_UPDATED/);
+  assert.match(front("modules/enterprise/EnterpriseOfficePage.jsx"), /title="Linked records"/);
+});
+
+/* ---- Section 14, priority 4: agreement / lock-in / expiry alerts; a renewed agreement raises no false expiry ---- */
+test("14 P4 alerts: expiry, lock-in, escalation and notice-deadline fire; none for an agreement already renewed", () => {
+  const today = d("2026-12-04");
+  const a = tenant({ _id: "t1", commencementDate: d("2024-03-01"), endDate: d("2027-02-28"), lockInEndDate: d("2027-01-31"), noticePeriodMonths: 2, escalations: [{ effectiveDate: d("2027-01-01"), percent: 5 }] });
+  const types = (agr) => F.officeAlerts({ office: { _id: "o", name: "607A", operationalStatus: "OCCUPIED" }, tenantAgreement: agr, today }).map((x) => x.type);
+  const live = types(a);
+  for (const k of ["LEASE_EXPIRY", "LOCK_IN_END", "ESCALATION", "NOTICE_DEADLINE", "UPCOMING_VACANCY"]) assert.ok(live.includes(k), k);
+  const renewed = types({ ...a, renewedByAgreementId: "t2" });
+  for (const k of ["LEASE_EXPIRY", "NOTICE_DEADLINE", "UPCOMING_VACANCY"]) assert.ok(!renewed.includes(k), `no ${k} once renewed`);
+  assert.ok(renewed.includes("ESCALATION") && renewed.includes("LOCK_IN_END"), "rent and lock-in dates still apply until the renewal starts");
+  // Alert windows are settings, not fixed numbers.
+  assert.match(src("constants/enterprise.constants.js"), /ENTERPRISE_EXPIRY_ALERT_DAYS/);
+  assert.match(src("constants/enterprise.constants.js"), /ENTERPRISE_LOCKIN_ALERT_DAYS/);
+});
+
+/* ---- Section 15: sample landlord + tenant agreements, end to end, and the dashboard reconciles with the records ---- */
+test("15 sample agreements: schedule → payments → statement → portfolio, reconciled with transactions", () => {
+  const today = d("2026-12-04");
+  const may = { from: d("2026-05-01"), to: d("2026-05-31") };
+  const tax = { gstPercent: 18, tdsPercent: 10, taxConfirmed: true, taxApprovalRef: "CA-2026-01" };
+  let n = 0;
+  const rows = (a, officeId, direction) => F.buildSchedule(a, { today }).map((r) => ({ ...r, _id: `ob${n += 1}`, officeId, agreementId: a._id, direction, settlements: [], adjustments: [] }));
+  // Office A, let: landlord ₹30,000 + ₹4,000 maintenance; tenant ₹50,000; GST 18%, TDS 10% both sides; ₹1,000 other costs a month.
+  const ownA = owner({ _id: "oa", ...tax });
+  const tenA = tenant({ _id: "ta", endDate: d("2027-03-31"), ...tax });
+  const officeA = { _id: "A", createdAt: d("2025-12-01"), otherMonthlyExpense: 1000, operationalStatus: "OCCUPIED" };
+  const obA = [...rows(ownA, "A", "PAYABLE"), ...rows(tenA, "A", "RECEIVABLE")];
+  const pick = (dir, type) => obA.find((o) => o.direction === dir && o.chargeType === type && day(o.periodStart) === "2026-05-01");
+  const tMay = pick("RECEIVABLE", "RENT"); const oRent = pick("PAYABLE", "RENT"); const oMaint = pick("PAYABLE", "MAINTENANCE");
+  assert.deepEqual([tMay.gross, tMay.taxAmount, tMay.tdsExpected], [50000, 9000, 5000]);
+  assert.deepEqual([oRent.gross, oRent.taxAmount, oRent.tdsExpected, oMaint.gross], [30000, 5400, 3000, 4000]);
+  // Tenant pays ₹59,000 due less ₹5,000 TDS = ₹54,000 cash; we pay the landlord ₹35,400 + ₹4,720 less ₹3,400 TDS = ₹36,720.
+  tMay.settlements.push({ cash: 54000, tds: 5000, transactionId: "tx1" });
+  oRent.settlements.push({ cash: 32400, tds: 3000, transactionId: "tx2" });
+  oMaint.settlements.push({ cash: 4320, tds: 400, transactionId: "tx2" });
+  const txA = [
+    { _id: "tx1", officeId: "A", direction: "RECEIVABLE", date: d("2026-05-06"), amount: 54000, tdsAmount: 5000, allocations: [{ obligationId: tMay._id, cash: 54000, tds: 5000 }] },
+    { _id: "tx2", officeId: "A", direction: "PAYABLE", date: d("2026-05-05"), amount: 36720, tdsAmount: 3400, allocations: [{ obligationId: oRent._id, cash: 32400, tds: 3000 }, { obligationId: oMaint._id, cash: 4320, tds: 400 }] },
+  ];
+  const ledA = [{ kind: "DEPOSIT", side: "TENANT", entryType: "COLLECTED", amount: 100000, agreementId: "ta", date: d("2026-05-02"), officeId: "A" }];
+  // Office B, vacant: landlord ₹30,000 + ₹4,000, electricity bill ₹1,500, ₹500 other costs.
+  const ownB = owner({ _id: "ob" });
+  const officeB = { _id: "B", createdAt: d("2025-12-01"), otherMonthlyExpense: 500, operationalStatus: "READY_VACANT", electricity: { applicable: true, monthlyAmount: 1500 } };
+  const obB = rows(ownB, "B", "PAYABLE");
+  const ledB = [{ kind: "ELECTRICITY", billingMonth: d("2026-05-01"), date: d("2026-05-10"), amount: 1500, officeId: "B" }];
+
+  const view = (list) => list.map((o) => F.obligationView(o, today));
+  const stA = F.officeStatement({ office: officeA, ownerAgreement: ownA, tenantAgreement: tenA, obligations: view(obA), transactions: txA, ledger: ledA, ...may, today });
+  const stB = F.officeStatement({ office: officeB, ownerAgreement: ownB, obligations: view(obB), transactions: [], ledger: ledB, ...may, today });
+  assert.equal(stA.revenue.total, 50000);
+  assert.equal(stA.expenses.total, 35000);
+  assert.equal(stA.contribution, 15000, "₹50,000 − ₹30,000 − ₹4,000 − ₹1,000 = ₹15,000 (10.3)");
+  assert.equal(stB.contribution, -36000, "vacant office = minus its holding cost ₹36,000 (8.1, 10.3)");
+  assert.deepEqual([stA.tax.gstCollected, stA.tax.gstPaid, stA.tax.tdsByTenantsRecorded, stA.tax.tdsWeDeductRecorded], [9000, 6120, 5000, 3400], "tax kept apart");
+  assert.equal(stA.deposits.collectedFromTenant, 100000);
+  assert.equal(stA.revenue.total, 50000, "the deposit is not revenue");
+
+  const portfolio = F.addStatements([stA, stB]);
+  assert.equal(portfolio.contribution, -21000);
+  const rec = F.reconcile({ statement: portfolio, officeStatements: [stA, stB], obligations: [...obA, ...obB], transactions: txA, ledger: [...ledA, ...ledB], ...may });
+  assert.ok(rec.ok, JSON.stringify(rec.checks.filter((c) => !c.ok)));
+  assert.equal(rec.checks.find((c) => c.label === "Cash received").source, 54000);
+  assert.equal(rec.unallocatedCash, 0);
+
+  // A payment recorded on one side only is caught.
+  const broken = F.reconcile({ statement: portfolio, obligations: [...obA, ...obB], transactions: [...txA, { _id: "tx3", direction: "RECEIVABLE", date: d("2026-05-20"), amount: 1000, allocations: [{ obligationId: tMay._id, cash: 1000 }] }], ledger: [...ledA, ...ledB], ...may });
+  assert.equal(broken.ok, false);
+  assert.ok(broken.checks.find((c) => c.label.startsWith("Cash allocated")).ok === false);
+  assert.ok(broken.checks.find((c) => c.label === "Cash received").ok === false);
+});
+
+test("15 acceptance: rupees, no hard deletes of enterprise records, shared notice helpers, reconciliation shown", () => {
+  assert.match(front("modules/database/dbHelpers.js"), /₹\$\{Number\(v\)\.toLocaleString\("en-IN"/);
+  assert.match(front("utils/format.js"), /currency: "INR"/);
+  assert.doesNotMatch(src("routes/enterprise.routes.js"), /router\.delete\(/, "no delete route for enterprise records");
+  for (const f of ["modules/enterprise/enterpriseForms.jsx", "modules/coworking/booking/components/CabinDetailPanel.jsx", "modules/coworking/booking/boardStore.js"]) assert.match(front(f), /utils\/noticePeriod/, f);
+  assert.match(src("services/enterprise.service.js"), /reconciliation: F\.reconcile\(/);
+  assert.match(front("modules/enterprise/EnterpriseWorkspacePage.jsx"), /Reconciliation · /);
 });

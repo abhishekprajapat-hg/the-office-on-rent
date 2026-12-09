@@ -1,8 +1,8 @@
 import React from "react";
-import { CalendarDays, MessageCircle, NotebookPen, Phone } from "lucide-react";
+import { CalendarDays, Clock3, MessageCircle, NotebookPen, Phone } from "lucide-react";
 import { DataTable, StatusBadge } from "../../../components/crm";
 import { EmptyState, IconButton } from "../../../components/ui";
-import { formatBudgetRange } from "./pipelineViews";
+import { formatBudgetRange, formatLeadTime } from "./pipelineViews";
 import PipelineAssigneePicker from "./PipelineAssigneePicker";
 
 const describeFollowUp = (value) => {
@@ -94,6 +94,12 @@ const PipelineTable = ({
             <span className="block truncate font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
               {lead?.phone || "—"}
             </span>
+            {formatLeadTime(lead) ? (
+              <span className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-slate-400 dark:text-slate-500" title="Lead time">
+                <Clock3 size={11} className="shrink-0" />
+                {formatLeadTime(lead)}
+              </span>
+            ) : null}
           </span>
         </div>
       ),

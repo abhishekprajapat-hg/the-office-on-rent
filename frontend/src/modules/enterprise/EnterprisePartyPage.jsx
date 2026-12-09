@@ -7,7 +7,7 @@ import { FNT, MUT, field } from "../inventory/components/contactGlassTokens";
 import { Btn, ErrorLine, Panel, Stat, Table, Tag } from "../database/dbUi";
 import { fmtDate, money, titleCase, useLoader } from "../database/dbHelpers";
 import { tenureLabel } from "../../utils/noticePeriod";
-import { EnterpriseOwnerDialog, OwnerKycPanel, TenantDialog } from "./enterpriseForms";
+import { EnterpriseOwnerDialog, GstMonthTable, OwnerKycPanel, TdsQuarterTable, TenantDialog } from "./enterpriseForms";
 import { OccupancyHistory } from "./EnterpriseOfficePage";
 import { Attachments } from "./enterpriseWidgets";
 import { STATUS_TONE, statusLabel } from "./enterpriseHelpers";
@@ -194,7 +194,29 @@ const EnterprisePartyPage = () => {
         </Panel>
       )}
 
+      {!isOwner ? <Panel title="TDS deducted by this tenant" icon={ReceiptText}>
+        <TdsQuarterTable rows={d.tdsQuarters || []} side="TENANT" />
+        <p className="mt-2 text-[12px]" style={FNT}>Gross rent less the agreed TDS is what should arrive; "TDS deducted" and "Net received" come from recorded receipts. Form 16A certificates are recorded on the office's "Electricity, registration & tax" tab.</p>
+      </Panel> : null}
+
+      <Panel title={isOwner ? `GST paid to this landlord${p.gstin ? ` · GSTIN ${p.gstin}` : ""}` : `GST collected from this tenant${p.gstin ? ` · GSTIN ${p.gstin}` : ""}`} icon={ReceiptText}>
+        <GstMonthTable rows={d.gstMonths || []} side={isOwner ? "OWNER" : "TENANT"} />
+        <p className="mt-2 text-[12px]" style={FNT}>GST is kept apart from rent: it is not counted as revenue or expense. GST records (challan / invoice) are added on the office's "Electricity, registration & tax" tab.</p>
+      </Panel>
+
+      {isOwner ? <Panel title="TDS we deduct from this landlord's rent" icon={ReceiptText}>
+        <TdsQuarterTable rows={d.tdsQuarters || []} side="OWNER" />
+        <p className="mt-2 text-[12px]" style={FNT}>Lease rent less TDS is the net paid to the landlord; the TDS is deposited with the government. Record each month's challan (or the quarter's Form 16A) on the office's tax tab.</p>
+      </Panel> : null}
+
       {!isOwner ? <OccupancyHistory rows={d.occupancy || []} showOffice /> : null}
+
+      {isOwner ? <Panel title={`Change history · ${(p.history || []).length}`} icon={History}>
+        {(p.history || []).length ? [...p.history].reverse().map((h, i) => <div key={i} className="py-1 text-[12.5px]" style={{ borderTop: i ? "1px solid var(--g-div)" : undefined }}>
+          <span style={MUT}>{fmtDate(h.at)} · {h.byName || "–"}</span> changed {(h.changes || []).map((c) => titleCase(c)).join(", ")}
+        </div>) : <div className="text-[13px]" style={FNT}>No change since the owner was added</div>}
+        <p className="mt-2 text-[11.5px]" style={FNT}>Every upload, review and download of KYC files is also logged with the user and time.</p>
+      </Panel> : null}
 
       <Panel title="Money at a glance" icon={isOwner ? Wallet : ReceiptText}>
         <Table rows={d.agreements} empty="No agreement" columns={[

@@ -46,7 +46,7 @@ export const isUnpaidCollection = (lead: FollowUpLead) =>
   upper(lead.status) === "CLOSED" && upper(lead.dealPayment?.paymentType) === "PARTIAL" && Number(lead.dealPayment?.remainingAmount) > 0;
 
 /* Mirrors the server: finished leads carry no follow-up. */
-const NO_FOLLOW_UP = new Set(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION"]);
+const NO_FOLLOW_UP = new Set(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION", "REQUIREMENT_FULFILLED"]);
 export const canScheduleFollowUp = (lead: FollowUpLead) => !NO_FOLLOW_UP.has(upper(lead.status)) || isUnpaidCollection(lead);
 
 /* A typed number is searched by its digits, so "98765 43210" and "+91 98765-43210" find 9876543210; names pass through. */

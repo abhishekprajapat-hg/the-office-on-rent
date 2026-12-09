@@ -18,6 +18,12 @@ export const connectionNotice = (state: ConnectionState): ConnectionNotice | nul
 /* Gateway errors mean the server (or what sits in front of it) is down, not that the request was wrong. */
 export const isServerDownStatus = (status?: number) => status === 502 || status === 503 || status === 504;
 
+/* An optional feature can return 503 while the CRM itself is healthy. */
+export const isPushSetupError = (status?: number, url?: string, message?: unknown) =>
+  status === 503
+  && /\/push\/subscribe(?:\?.*)?$/.test(String(url || ""))
+  && /push.*not configured.*server/i.test(String(message || ""));
+
 /* A request still waiting after this long marks the line slow; one back faster than FAST_MS clears it. */
 export const SLOW_MS = 7000;
 export const FAST_MS = 3000;

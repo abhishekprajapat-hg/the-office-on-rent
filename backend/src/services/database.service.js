@@ -391,9 +391,12 @@ const buildingProfile = async ({ user, id }) => {
   inventory.forEach((i) => (i.sourceLinks || []).forEach((l) => { if (l.contactId?._id) brokers.set(String(l.contactId._id), l.contactId); }));
   relationships.filter((r) => r.role === "BROKER" && r.contactId).forEach((r) => brokers.set(String(r.contactId._id), r.contactId));
   const counts = (await buildingCounts(user.companyId, [id]))[String(id)];
+  // Enterprise office units in this building (Enterprise Offices, 2.2).
+  const enterpriseUnits = await require("../models/EnterpriseOffice").find({ companyId: user.companyId, buildingId: id }).select("officeCode unit floor area areaBasis operationalStatus").sort({ unit: 1 }).lean();
   return {
     building,
     counts,
+    enterpriseUnits,
     inventory: inventory.map((i) => ({ ...i, verification: verificationView(i) })),
     contacts: relationships.filter((r) => r.contactId),
     owners: [...owners.values()].map((o) => ({ ...o.contact, propertyCount: o.properties.size, current: o.current })),

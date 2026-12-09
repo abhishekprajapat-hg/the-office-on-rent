@@ -24,6 +24,9 @@ const enterpriseOfficeSchema = new mongoose.Schema(
     // Building name (shown as "Building name"); several units can share it.
     name: { type: String, required: true, trim: true, maxlength: 200 },
     buildingKey: { type: String, trim: true, maxlength: 200, default: "", index: true },
+    // The building record this unit belongs to (2.2) - the same Building the
+    // Database module and Inventory use. name / address above are its copies.
+    buildingId: { type: mongoose.Schema.Types.ObjectId, ref: "Building", default: null, index: true },
     inventoryId: { type: mongoose.Schema.Types.ObjectId, ref: "Inventory", default: null },
     address: { type: String, trim: true, maxlength: 500, default: "" },
     floor: { type: String, trim: true, maxlength: 40, default: "" },
@@ -36,6 +39,9 @@ const enterpriseOfficeSchema = new mongoose.Schema(
     tenantAgreementId: { type: mongoose.Schema.Types.ObjectId, ref: "EnterpriseAgreement", default: null },
     // Fit-out (2.9)
     fitOutBudget: { type: Number, min: 0, default: null },
+    // 9: the approved budget split by head (interior, furniture, electrical, civil, connection, other).
+    fitOutBudgetLines: { type: [{ category: { type: String, enum: E.EXPENSE_CATEGORIES }, amount: { type: Number, min: 0 }, _id: false }], default: [] },
+    fitOutBudgetApproval: { byId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }, byName: { type: String, default: "" }, at: { type: Date, default: null } },
     fitOutStartDate: { type: Date, default: null },
     fitOutExpectedEndDate: { type: Date, default: null },
     fitOutActualEndDate: { type: Date, default: null },
@@ -50,6 +56,8 @@ const enterpriseOfficeSchema = new mongoose.Schema(
       provider: { type: String, trim: true, maxlength: 200, default: "" },
       // IVRS / consumer number on the electricity bill (5.3).
       consumerNumber: { type: String, trim: true, maxlength: 60, default: "" },
+      // The board's bill page, opened for the manual IVRS check (5.3).
+      portalUrl: { type: String, trim: true, maxlength: 300, default: "" },
     },
     // Other recurring costs the company bears for this office (8.1), per month.
     otherMonthlyExpense: { type: Number, min: 0, default: 0 },

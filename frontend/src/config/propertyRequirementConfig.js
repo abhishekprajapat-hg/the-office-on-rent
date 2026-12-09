@@ -43,9 +43,10 @@ export const LEAD_START_STATUSES = [
   { value: "CLOSED", label: "Closed" },
   { value: "LOST", label: "Lost" },
   { value: "INVALID", label: "Invalid" },
+  { value: "REQUIREMENT_FULFILLED", label: "Requirement Fulfil" },
 ];
 export const LEAD_MANAGER_ONLY_STATUSES = ["REQUESTED", "CLOSED"];
-export const LEAD_NO_DATE_STATUSES = ["CLOSED", "LOST", "INVALID"];
+export const LEAD_NO_DATE_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"];
 
 export const LEAD_SOURCE_CHANNELS = [
   { value: "", label: "Lead source (not set)" },

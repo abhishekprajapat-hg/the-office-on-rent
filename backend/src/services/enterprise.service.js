@@ -10,6 +10,7 @@ const Office = require("../models/EnterpriseOffice");
 const Agreement = require("../models/EnterpriseAgreement");
 const Tenant = require("../models/EnterpriseTenant");
 const EnterpriseOwner = require("../models/EnterpriseOwner");
+const Company = require("../models/Company");
 const Obligation = require("../models/EnterpriseObligation");
 const Transaction = require("../models/EnterpriseTransaction");
 const Ledger = require("../models/EnterpriseLedgerEntry");
@@ -78,7 +79,7 @@ const loadOffice = async (companyId, id) => {
 /* Units of one building group by this key: the building name, case and spacing ignored (2.2). */
 const buildingKeyOf = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 200);
 
-const sanitizeOffice = (body = {}, { partial = false } = {}) => {
+const sanitizeOffice = (body = {}, { partial = false, requireAddress = true } = {}) => {
   const out = {};
   const take = (k) => !partial || has(body, k);
   if (take("name")) {
@@ -88,7 +89,7 @@ const sanitizeOffice = (body = {}, { partial = false } = {}) => {
   }
   // Unit / suite is free text: letters and numbers both (607A, 807B) - 2.1.
   ["address", "floor", "unit", "areaBasis", "ownerConsentRef", "notes", "otherMonthlyExpenseNote"].forEach((k) => { if (take(k)) out[k] = text(body[k], k === "notes" ? 3000 : k === "address" ? 500 : k === "unit" ? 60 : 300); });
-  if (!partial && !out.address) throw new EnterpriseError(400, "Enter the building address");
+  if (!partial && requireAddress && !out.address) throw new EnterpriseError(400, "Enter the building address");
   if (take("electricityConnection")) out.electricityConnection = enumOf(body.electricityConnection, ["YES", "NO"], "Electricity connection", "");
   if (take("electricityConnectionCost")) out.electricityConnectionCost = money(body.electricityConnectionCost, "Electricity connection expense");
   if (out.electricityConnection === "YES") out.electricityConnectionCost = null;
@@ -102,13 +103,27 @@ const sanitizeOffice = (body = {}, { partial = false } = {}) => {
       monthlyAmount: applicable ? money(e.monthlyAmount, "Monthly electricity amount") : null,
       provider: text(e.provider, 200),
       consumerNumber: text(e.consumerNumber, 60).toUpperCase(),
+      portalUrl: /^https?:\/\//i.test(text(e.portalUrl, 300)) ? text(e.portalUrl, 300) : "",
     };
   }
   if (take("area")) out.area = money(body.area, "Area");
   if (take("fitOutBudget")) out.fitOutBudget = money(body.fitOutBudget, "Fit-out budget");
+  if (take("fitOutBudgetLines")) {
+    const seen = new Map();
+    (Array.isArray(body.fitOutBudgetLines) ? body.fitOutBudgetLines : []).forEach((l) => {
+      const category = enumOf(l?.category, E.EXPENSE_CATEGORIES, "Budget head", "");
+      const amount = money(l?.amount, `${category || "Budget"} amount`);
+      if (category && amount) seen.set(category, amount);
+    });
+    out.fitOutBudgetLines = [...seen].map(([category, amount]) => ({ category, amount }));
+  }
   if (take("fitOutStatus")) out.fitOutStatus = enumOf(body.fitOutStatus, E.FIT_OUT_STATUSES, "Fit-out status", E.FIT_OUT_STATUSES[0]);
   if (take("operationalStatus")) out.operationalStatus = enumOf(body.operationalStatus, E.OPERATIONAL_STATUSES, "Operational status", E.OPERATIONAL_STATUSES[0]);
   ["fitOutStartDate", "fitOutExpectedEndDate", "fitOutActualEndDate"].forEach((k) => { if (take(k)) out[k] = dateOf(body[k], k); });
+  if (take("buildingId")) {
+    if (body.buildingId && !isId(body.buildingId)) throw new EnterpriseError(400, "Choose a valid building");
+    out.buildingId = body.buildingId || null;
+  }
   ["inventoryId", "assignedTo"].forEach((k) => {
     if (!take(k)) return;
     if (body[k] && !isId(body[k])) throw new EnterpriseError(400, `${k} is invalid`);
@@ -148,8 +163,91 @@ const setOfficeStatus = (office, status, user, { date = new Date(), note = "" } 
   return true;
 };
 
+/*
+ * One building, many units (2.2). A unit links to a Building record - the
+ * one the Database module and Inventory already use. A chosen building gives
+ * the unit its name and address; a typed name finds the building on file
+ * with that name, or creates it. The unit keeps its own unit number and
+ * office details.
+ */
+const resolveBuilding = async ({ user, clean }) => {
+  const Building = require("../models/Building");
+  let building = null;
+  if (clean.buildingId) {
+    building = await Building.findOne({ _id: clean.buildingId, companyId: user.companyId });
+    if (!building) throw new EnterpriseError(404, "Building not found");
+  } else if (clean.name) {
+    const key = buildingKeyOf(clean.name);
+    const candidates = await Building.find({ companyId: user.companyId, archived: { $ne: true } }).select("name aliases address").lean();
+    const hit = candidates.find((b) => [b.name, ...(b.aliases || [])].some((n) => buildingKeyOf(n) === key));
+    building = hit ? await Building.findById(hit._id) : null;
+    if (!building) {
+      if (!clean.address) throw new EnterpriseError(400, "Enter the building address");
+      building = new Building({ companyId: user.companyId, name: clean.name, address: clean.address || "", createdBy: user._id, updatedBy: user._id, assignedTo: user._id });
+      building.buildingCode = await DbCounter.nextCode(user.companyId, "BLD");
+      await building.save();
+    }
+  }
+  if (!building) return clean;
+  // The building keeps one address; the first unit to give one fills it in.
+  if (!building.address && clean.address) { building.address = clean.address; building.updatedBy = user._id; await building.save(); }
+  return { ...clean, buildingId: building._id, name: building.name, address: building.address || clean.address || "", buildingKey: buildingKeyOf(building.name) };
+};
+
+/* Edit a building once: its name and address change on every unit in it (2.2). */
+const updateBuildingForUnits = async ({ user, id, body = {}, skipOfficeId = null }) => {
+  if (!isId(id)) throw new EnterpriseError(400, "Invalid building");
+  const Building = require("../models/Building");
+  const building = await Building.findOne({ _id: id, companyId: user.companyId });
+  if (!building) throw new EnterpriseError(404, "Building not found");
+  const name = has(body, "name") ? text(body.name, 200) : building.name;
+  const address = has(body, "address") ? text(body.address, 500) : building.address;
+  if (!name) throw new EnterpriseError(400, "Enter the building name");
+  if (!address) throw new EnterpriseError(400, "Enter the building address");
+  building.name = name; building.address = address; building.updatedBy = user._id;
+  await building.save();
+  const units = await Office.find({ companyId: user.companyId, buildingId: building._id, ...(skipOfficeId ? { _id: { $ne: skipOfficeId } } : {}) });
+  for (const office of units) {
+    const change = [office.name !== name ? `building name: ${office.name} -> ${name}` : "", office.address !== address ? "building address updated" : ""].filter(Boolean).join("; ");
+    if (!change) continue;
+    Object.assign(office, { name, address, buildingKey: buildingKeyOf(name) });
+    office.history.push({ ...by(user), change });
+    await office.save(); // eslint-disable-line no-await-in-loop
+  }
+  return { building, units: units.length };
+};
+
+/* Link offices saved before building records to the building on file with their name (or a new one). Safe to run again. */
+/* Older owner-lease papers get their landlord link (4.4). Safe to run again. */
+const linkLeaseDocsToOwners = async () => {
+  const docs = await Doc.find({ scope: "AGREEMENT", ownerId: null, agreementId: { $ne: null } }).select("agreementId").lean();
+  if (!docs.length) return 0;
+  const owners = await Agreement.find({ _id: { $in: docs.map((d) => d.agreementId) }, side: "OWNER", enterpriseOwnerId: { $ne: null } }).select("enterpriseOwnerId").lean();
+  for (const a of owners) await Doc.updateMany({ agreementId: a._id, ownerId: null }, { $set: { ownerId: a.enterpriseOwnerId } }); // eslint-disable-line no-await-in-loop
+  return owners.length;
+};
+
+const linkOfficesToBuildings = async ({ companyId = null } = {}) => {
+  await linkLeaseDocsToOwners();
+  const filter = { buildingId: null, ...(companyId ? { companyId } : {}) };
+  const offices = await Office.find(filter);
+  let linked = 0;
+  for (const office of offices) {
+    const user = { companyId: office.companyId, _id: office.createdBy || null, name: "Building link" };
+    // eslint-disable-next-line no-await-in-loop
+    const out = await resolveBuilding({ user, clean: { name: office.name, address: office.address } });
+    office.buildingId = out.buildingId; office.buildingKey = out.buildingKey;
+    // eslint-disable-next-line no-await-in-loop
+    await office.save();
+    linked += 1;
+  }
+  return { linked };
+};
+
 const createOffice = async ({ user, body }) => {
-  const clean = sanitizeOffice(body);
+  // A building on file brings its own address; a new building needs one typed.
+  const clean = await resolveBuilding({ user, clean: sanitizeOffice(body, { requireAddress: false }) });
+  if (!clean.address) throw new EnterpriseError(400, "Enter the building address");
   await checkOfficeLinks(user.companyId, clean);
   const office = new Office({ ...clean, companyId: user.companyId, createdBy: user._id, assignedTo: clean.assignedTo || user._id });
   office.officeCode = await DbCounter.nextCode(user.companyId, "ENT", 3);
@@ -161,7 +259,27 @@ const createOffice = async ({ user, body }) => {
 
 const updateOffice = async ({ user, id, body }) => {
   const office = await loadOffice(user.companyId, id);
-  const clean = sanitizeOffice(body, { partial: true });
+  let clean = sanitizeOffice(body, { partial: true });
+  // Moving the unit to another building, or renaming it to one: link that building.
+  const buildingChanged = (has(clean, "buildingId") && String(clean.buildingId || "") !== String(office.buildingId || ""))
+    || (has(clean, "name") && !has(clean, "buildingId") && buildingKeyOf(clean.name) !== buildingKeyOf(office.name));
+  if (buildingChanged) {
+    const rest = { ...clean };
+    if (!has(body, "buildingId") || !body.buildingId) delete rest.buildingId;
+    clean = await resolveBuilding({ user, clean: { ...rest, address: has(clean, "address") ? clean.address : office.address } });
+  } else if (office.buildingId && has(clean, "address") && clean.address !== office.address) {
+    // The address is the building's: change it once for every unit in it.
+    // This unit records its own change below; the building and its other units are updated here.
+    await updateBuildingForUnits({ user, id: office.buildingId, body: { address: clean.address }, skipOfficeId: office._id });
+  }
+  if (!buildingChanged) { delete clean.buildingId; if (office.buildingId) delete clean.name; }
+  // 9: the fit-out budget is an approved figure - only Admin / Manager set it, and who approved it is kept.
+  const budgetChanged = (has(clean, "fitOutBudget") && (clean.fitOutBudget ?? null) !== (office.fitOutBudget ?? null))
+    || (has(clean, "fitOutBudgetLines") && JSON.stringify(clean.fitOutBudgetLines) !== JSON.stringify((office.toObject().fitOutBudgetLines || []).map((l) => ({ category: l.category, amount: l.amount }))));
+  if (budgetChanged) {
+    if (!isManager(user)) throw new EnterpriseError(403, "Only Admin or Manager can approve or change the fit-out budget");
+    clean.fitOutBudgetApproval = { byId: user._id || null, byName: user.name || user.email || "", at: new Date() };
+  }
   await checkOfficeLinks(user.companyId, clean, office._id);
   const show = (v) => (v && typeof v === "object" ? JSON.stringify(v) : v ?? "-");
   const changes = Object.entries(clean).filter(([k, v]) => JSON.stringify(office.toObject()[k] ?? "") !== JSON.stringify(v ?? "")).map(([k, v]) => `${k}: ${show(office.toObject()[k])} -> ${show(v)}`);
@@ -183,7 +301,7 @@ const sanitizeAgreement = (body = {}, { partial = false, side } = {}) => {
   const take = (k) => !partial || has(body, k);
   if (take("agreementType")) out.agreementType = text(body.agreementType, 120);
   if (take("status")) out.status = enumOf(body.status, E.AGREEMENT_STATUSES, "Agreement status", "DRAFT");
-  ["signingDate", "possessionDate", "commencementDate", "rentCommencementDate", "endDate", "billingEndDate", "noticeDeadlineDate", "renewalDecisionDate", "lockInEndDate", "depositExpectedSettlementDate", "noticeReceivedDate", "noticeExpiryDate", "vacatingDate"]
+  ["signingDate", "possessionDate", "commencementDate", "rentCommencementDate", "endDate", "billingEndDate", "noticeDeadlineDate", "renewalDecisionDate", "lockInEndDate", "depositExpectedSettlementDate", "noticeReceivedDate", "noticeExpiryDate", "vacatingDate", "electricityHandoverDate"]
     .forEach((k) => { if (take(k)) out[k] = dateOf(body[k], k.replace(/([A-Z])/g, " $1").toLowerCase()); });
   if (take("lockInMonths")) out.lockInMonths = intOf(body.lockInMonths, "Lock-in months");
   if (take("tenureMonths")) out.tenureMonths = intOf(body.tenureMonths, "Agreement tenure (months)");
@@ -287,6 +405,22 @@ const deriveAgreement = (agreement, office = {}) => {
   return out;
 };
 
+/*
+ * Dates worked out from tenure and lock-in (4.3) may be corrected where the
+ * contract wording needs it - by an Admin or Manager, and the correction is
+ * kept in the amendment history.
+ */
+const checkDateCorrections = (user, agreement) => {
+  const start = agreement.commencementDate || agreement.rentCommencementDate;
+  if (!start) return [];
+  const corrected = [];
+  const same = (a, b) => a && b && F.startOfDay(a).getTime() === F.startOfDay(b).getTime();
+  if (agreement.tenureMonths && agreement.endDate && !same(agreement.endDate, F.endAfterMonths(start, agreement.tenureMonths))) corrected.push("expiry date");
+  if (agreement.lockInMonths && agreement.lockInEndDate && !same(agreement.lockInEndDate, F.endAfterMonths(start, agreement.lockInMonths))) corrected.push("lock-in expiry date");
+  if (corrected.length && !isManager(user)) throw new EnterpriseError(403, `The ${corrected.join(" and ")} differs from the tenure / lock-in worked out from the start date. Only an Admin or Manager can correct it.`);
+  return corrected;
+};
+
 const validateAgreement = (agreement) => {
   const start = agreement.commencementDate || agreement.rentCommencementDate;
   for (const key of ["signingDate", "commencementDate", "rentCommencementDate"]) {
@@ -318,11 +452,101 @@ const checkAgreementParties = async (companyId, side, clean) => {
   }
 };
 
+/* ------------------------------------------------- operator & renewals -- */
+
+/* The Office On Rent as lessee / operator (13): kept on the company, copied onto each agreement when it is made. */
+const OPERATOR_KEYS = ["legalName", "pan", "gstin", "tan", "address"];
+const getOperator = async (companyId) => {
+  const company = await Company.findById(companyId).select("name legalName metadata").lean();
+  const saved = company?.metadata?.enterpriseOperator || {};
+  return { legalName: saved.legalName || company?.legalName || company?.name || "The Office On Rent", pan: saved.pan || "", gstin: saved.gstin || "", tan: saved.tan || "", address: saved.address || "" };
+};
+const updateOperator = async ({ user, body = {} }) => {
+  if (!isManager(user)) throw new EnterpriseError(403, "Only Admin or Manager can change the operator details");
+  const before = await getOperator(user.companyId);
+  const next = { ...before };
+  OPERATOR_KEYS.forEach((k) => { if (has(body, k)) next[k] = text(body[k], k === "address" ? 500 : 200); });
+  ["pan", "gstin", "tan"].forEach((k) => { next[k] = next[k].toUpperCase(); });
+  if (next.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(next.pan)) throw new EnterpriseError(400, "PAN looks like ABCDE1234F");
+  if (next.gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(next.gstin)) throw new EnterpriseError(400, "GSTIN has 15 characters");
+  if (!next.legalName) throw new EnterpriseError(400, "Legal name is required");
+  await Company.updateOne({ _id: user.companyId }, { $set: { "metadata.enterpriseOperator": next } });
+  return { operator: next, before };
+};
+
+/* Ids of an agreement and every agreement it renews, oldest last (13). */
+const renewalChain = (agreements = [], agreement) => {
+  const out = [];
+  let cur = agreement;
+  const seen = new Set();
+  while (cur && !seen.has(String(cur._id))) {
+    seen.add(String(cur._id)); out.push(cur._id);
+    cur = cur.renewalOfAgreementId ? agreements.find((a) => String(a._id) === String(cur.renewalOfAgreementId)) : null;
+  }
+  return out;
+};
+
+/* The new agreement's terms, carried from the one being renewed: same parties and terms, rent as it stands at the end. */
+const RENEW_COPY = ["agreementType", "lockInMonths", "tenureMonths", "gstApplicable", "noticePeriodMonths", "noticePeriodDays", "rentDueDay", "proration", "escalationTiming", "recoverableChargeTypes", "taxConfirmed", "taxApprovalRef", "gstPercent", "tdsPercent", "depositRequired", "depositConditions", "maintenance", "otherCharges", "enterpriseOwnerId", "otherContactIds", "tenantId"];
+const renewalBody = (old, body = {}) => {
+  const out = {};
+  RENEW_COPY.forEach((k) => { if (old[k] !== undefined && old[k] !== null) out[k] = old[k]; });
+  const start = body.commencementDate ? body.commencementDate : old.endDate ? F.addDays(old.endDate, 1) : null;
+  if (!start) throw new EnterpriseError(400, "The agreement has no end date; give the renewal's start date");
+  // The escalation rule restarts from the renewal: first rise one interval after it begins.
+  if (old.escalationRule?.percent && old.escalationRule?.everyMonths) out.escalationRule = { percent: old.escalationRule.percent, everyMonths: old.escalationRule.everyMonths, firstEffectiveDate: F.endAfterMonths(start, old.escalationRule.everyMonths) ? F.addDays(F.endAfterMonths(start, old.escalationRule.everyMonths), 1) : null };
+  Object.assign(out, {
+    side: old.side, status: body.status || "DRAFT",
+    commencementDate: start, rentCommencementDate: start,
+    baseRent: body.baseRent !== undefined && body.baseRent !== "" ? body.baseRent : F.rentOn(old, old.endDate || new Date()),
+    renewalTerms: body.renewalTerms || `Renewal of ${old.agreementCode || "the earlier agreement"}`,
+  });
+  ["tenureMonths", "lockInMonths", "escalationRule", "endDate", "lockInEndDate", "taxConfirmed", "taxApprovalRef"].forEach((k) => { if (has(body, k) && body[k] !== "") out[k] = body[k]; });
+  return out;
+};
+
+const renewAgreement = async ({ user, id, body = {} }) => {
+  if (!isId(id)) throw new EnterpriseError(400, "Invalid agreement");
+  const old = await Agreement.findOne({ _id: id, companyId: user.companyId });
+  if (!old) throw new EnterpriseError(404, "Agreement not found");
+  if (old.renewedByAgreementId) throw new EnterpriseError(409, "This agreement is already renewed - open the renewal instead");
+  if (old.occupancyEndedAt) throw new EnterpriseError(400, "This tenant's occupancy has ended; add a new agreement instead");
+  const out = await createAgreement({ user, officeId: old.officeId, body: { ...renewalBody(old.toObject(), body), renewalOfAgreementId: old._id } });
+  old.renewedByAgreementId = out.agreement._id;
+  old.amendments.push({ ...by(user), note: `Renewed by ${out.agreement.agreementCode}`, changes: ["renewedByAgreementId"] });
+  await old.save();
+  await switchDueRenewals({ companyId: user.companyId, only: out.agreement._id });
+  return { ...out, renewed: old };
+};
+
+/* On its start date an active renewal becomes the office's current agreement and the old one is marked Renewed. */
+const switchDueRenewals = async ({ companyId, today = new Date(), only = null }) => {
+  const due = await Agreement.find({ companyId, renewalOfAgreementId: { $ne: null }, status: { $in: ["ACTIVE", "NOTICE"] }, commencementDate: { $lte: F.startOfDay(today) }, ...(only ? { _id: only } : {}) });
+  let switched = 0;
+  for (const a of due) {
+    // eslint-disable-next-line no-await-in-loop
+    const office = await Office.findOne({ _id: a.officeId, companyId });
+    if (!office) continue;
+    const key = a.side === "OWNER" ? "ownerAgreementId" : "tenantAgreementId";
+    if (String(office[key] || "") !== String(a._id)) {
+      office[key] = a._id;
+      office.history.push({ change: `Renewal ${a.agreementCode} took effect`, at: new Date() });
+      // eslint-disable-next-line no-await-in-loop
+      await office.save();
+      switched += 1;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await Agreement.updateOne({ _id: a.renewalOfAgreementId, companyId, status: { $in: ["ACTIVE", "EXPIRED"] } }, { $set: { status: "RENEWED" } });
+  }
+  return { switched };
+};
+
 const createAgreement = async ({ user, officeId, body }) => {
   const office = await loadOffice(user.companyId, officeId);
   const side = enumOf(body.side, E.AGREEMENT_SIDES, "Side");
   const clean = sanitizeAgreement(body, { side });
   Object.assign(clean, deriveAgreement(clean, office));
+  const corrected = checkDateCorrections(user, clean);
   validateAgreement({ ...clean, side });
   await checkAgreementParties(user.companyId, side, clean);
   if (side === "TENANT" && !clean.tenantId) throw new EnterpriseError(400, "Choose or add the tenant first");
@@ -333,11 +557,17 @@ const createAgreement = async ({ user, officeId, body }) => {
       throw new EnterpriseError(409, "This office has an active tenant. End their occupancy first (Tenant tab > End occupancy); their records are kept.");
     }
   }
-  const agreement = new Agreement({ ...clean, side, officeId: office._id, companyId: user.companyId, createdBy: user._id });
+  const renewalOf = isId(body.renewalOfAgreementId) ? body.renewalOfAgreementId : null;
+  const agreement = new Agreement({ ...clean, side, officeId: office._id, companyId: user.companyId, createdBy: user._id, renewalOfAgreementId: renewalOf, operator: await getOperator(user.companyId) });
   agreement.agreementCode = await DbCounter.nextCode(user.companyId, side === "OWNER" ? "MLA" : "TAG", 4);
+  if (corrected.length) agreement.amendments.push({ ...by(user), note: `Corrected to the contract wording: ${corrected.join(", ")}`, changes: corrected });
   await agreement.save();
   // The newest owner lease, and the newest tenant agreement, become the office's current ones.
-  if (side === "OWNER") office.ownerAgreementId = agreement._id;
+  // A renewal waits for its start date: until then the agreement it renews stays current.
+  const startsLater = (agreement.commencementDate && F.startOfDay(agreement.commencementDate) > F.startOfDay(new Date()));
+  if (renewalOf && (startsLater || !["ACTIVE", "NOTICE"].includes(agreement.status))) {
+    // nothing to switch yet
+  } else if (side === "OWNER") office.ownerAgreementId = agreement._id;
   else {
     office.tenantAgreementId = agreement._id;
     // A let office moves to Occupied (or Tenant onboarding before it starts) - 8.2.
@@ -364,6 +594,8 @@ const updateAgreement = async ({ user, id, body }) => {
   if ((has(clean, "tenureMonths") || has(clean, "commencementDate")) && !has(clean, "endDate") && clean.tenureMonths) clean.endDate = null;
   if ((has(clean, "lockInMonths") || has(clean, "commencementDate")) && !has(clean, "lockInEndDate") && clean.lockInMonths) clean.lockInEndDate = null;
   Object.assign(clean, deriveAgreement({ ...previous, ...clean }, office || {}));
+  const touchedDates = ["endDate", "lockInEndDate", "tenureMonths", "lockInMonths", "commencementDate", "rentCommencementDate"].some((k) => has(body, k));
+  if (touchedDates) checkDateCorrections(user, { ...previous, ...clean });
   validateAgreement({ ...previous, ...clean });
   if (["commencementDate", "rentCommencementDate"].some((k) => has(clean, k) && String(clean[k]) !== String(agreement[k]))) {
     const rows = await Obligation.find({ companyId: user.companyId, agreementId: agreement._id, generated: true }).lean();
@@ -374,6 +606,7 @@ const updateAgreement = async ({ user, id, body }) => {
   Object.assign(agreement, clean);
   if (changes.length) agreement.amendments.push({ ...by(user), note: text(body.amendmentNote, 500), changes, before: Object.fromEntries(changes.map((k) => [k, previous[k]])), after: clean });
   await agreement.save();
+  if (agreement.renewalOfAgreementId) await switchDueRenewals({ companyId: user.companyId, only: agreement._id });
   const schedule = await regenerateSchedule({ user, agreement });
   return { agreement, schedule, changes };
 };
@@ -460,8 +693,14 @@ const updateEnterpriseOwner = async ({ user, id, body }) => {
   if (!isId(id)) throw new EnterpriseError(400, "Invalid Enterprise Owner");
   const owner = await EnterpriseOwner.findOne({ _id: id, companyId: user.companyId });
   if (!owner) throw new EnterpriseError(404, "Enterprise Owner not found");
-  Object.assign(owner, sanitizeEnterpriseOwner({ ...owner.toObject(), ...body }));
+  const before = owner.toObject();
+  const clean = sanitizeEnterpriseOwner({ ...before, ...body });
+  // Keep who changed what (3): field names and their earlier values.
+  const changes = Object.keys(clean).filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(clean[k] ?? null) && !(k === "contacts" && JSON.stringify((before.contacts || []).map(({ _id, ...c }) => c)) === JSON.stringify((clean.contacts || []).map(({ _id, ...c }) => c))));
+  Object.assign(owner, clean);
+  if (changes.length) owner.history.push({ ...by(user), changes, before: Object.fromEntries(changes.map((k) => [k, before[k]])) });
   await owner.save();
+  owner.$locals.changes = changes;
   return owner;
 };
 
@@ -564,10 +803,20 @@ const ownerKyc = async ({ companyId, owner }) => {
   const items = await ownerChecklistItems(companyId, owner);
   const docs = await Doc.find({ companyId, ownerId: owner._id, scope: "OWNER" }).sort({ updatedAt: -1 }).lean();
   const rows = items.map((it) => ({ ...it, document: docs.find((d) => d.checklistKey === it.key) || null }));
+  // The landlord's lease agreements, with the executed deed, renewals and supplementary agreements of each (3).
+  const leases = await Agreement.find({ companyId, side: "OWNER", enterpriseOwnerId: owner._id }).select("agreementCode officeId status commencementDate endDate").sort({ commencementDate: -1 }).lean();
+  const [leaseOffices, leaseDocs] = leases.length ? await Promise.all([
+    Office.find({ companyId, _id: { $in: leases.map((a) => a.officeId) } }).select("name unit officeCode").lean(),
+    Doc.find({ companyId, agreementId: { $in: leases.map((a) => a._id) } }).sort({ updatedAt: -1 }).lean(),
+  ]) : [[], []];
   const status = (r) => r.document?.status || "PENDING";
   const required = rows.filter((r) => r.required);
   return {
     ownerId: owner._id, entityType: owner.entityType || "INDIVIDUAL", rows,
+    leaseAgreements: leases.map((a) => {
+      const office = leaseOffices.find((o) => String(o._id) === String(a.officeId));
+      return { ...a, officeName: office ? officeDisplayName(office) : "", officeCode: office?.officeCode || "", documents: leaseDocs.filter((d) => String(d.agreementId) === String(a._id)) };
+    }),
     extraDocuments: docs.filter((d) => !d.checklistKey),
     required: required.length,
     verified: required.filter((r) => ["VERIFIED", "NOT_APPLICABLE"].includes(status(r))).length,
@@ -625,6 +874,8 @@ const documentContext = async (user, body) => {
     if (query.tenantId && String(a.tenantId || "") !== String(query.tenantId)) throw new EnterpriseError(400, "Agreement belongs to another tenant");
     query.officeId = a.officeId;
     query.tenantId = a.tenantId || null;
+    // Linked to office, party and agreement (4.4): the landlord for an owner lease.
+    if (a.side === "OWNER") query.ownerId = a.enterpriseOwnerId || null;
   }
   if (query.tenantId) {
     const tenant = await Tenant.findOne({ _id: query.tenantId, companyId: user.companyId }).lean();
@@ -866,6 +1117,16 @@ const allocateTransaction = async ({ user, id, body }) => {
 
 /* -------------------------------------------------- deposits / fit-out -- */
 
+/* The board portal's figures for one bill (5.3), as read off the portal at the manual check. */
+const portalFields = (body) => {
+  const out = {};
+  if (has(body, "portalOutstanding")) out.portalOutstanding = money(body.portalOutstanding, "Outstanding on the portal");
+  if (has(body, "portalBillingPeriod")) out.portalBillingPeriod = text(body.portalBillingPeriod, 60);
+  if (has(body, "portalDueDate")) out.portalDueDate = dateOf(body.portalDueDate, "Due date on the portal");
+  if (has(body, "portalConsumerName")) out.portalConsumerName = text(body.portalConsumerName, 200);
+  return out;
+};
+
 const payStatus = (amount, paid) => (paid >= amount ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "OUTSTANDING");
 
 /*
@@ -890,6 +1151,7 @@ const otherLedgerFields = async ({ user, office, kind, body, base }) => {
       dueDate: dateOf(body.dueDate, "Due date"), amountPaid, paymentStatus: payStatus(base.amount, amountPaid), paymentDate: dateOf(body.paymentDate, "Payment date"),
       provider: text(body.provider, 200) || office.electricity?.provider || "",
       portalAmount: money(body.portalAmount, "Amount on the electricity portal"),
+      ...portalFields(body),
       ...(body.portalAmount !== undefined && body.portalAmount !== "" && body.portalAmount !== null ? { portalCheckedAt: new Date(), portalCheckedByName: user.name || "" } : {}),
     };
   }
@@ -975,6 +1237,7 @@ const updateExpense = async ({ user, id, body }) => {
     row.portalCheckedAt = row.portalAmount === null ? null : new Date();
     row.portalCheckedByName = row.portalAmount === null ? "" : user.name || "";
   }
+  if (row.kind === "ELECTRICITY") Object.assign(row, portalFields(body));
   if (row.kind === "TAX" && has(body, "taxStatus")) {
     const status = enumOf(body.taxStatus, E.TAX_STATUSES, "Tax status");
     if (status === "VERIFIED" && !isManager(user)) throw new EnterpriseError(403, "Only Admin or Manager can mark a TDS / GST record verified");
@@ -1123,6 +1386,10 @@ const occupancyRows = ({ agreements, tenants, obligations, transactions, ledger,
       notice: a.notice?.status ? a.notice : null,
       endReason: a.occupancyEndReason || "",
       documents: documents.filter((d) => String(d.agreementId || "") === String(a._id) || (tenant && String(d.tenantId || "") === String(tenant._id))).length,
+      taxRecords: ledger.filter((l) => l.kind === "TAX" && String(l.agreementId || "") === String(a._id)).length,
+      renewalOf: a.renewalOfAgreementId ? (agreements.find((x) => String(x._id) === String(a.renewalOfAgreementId))?.agreementCode || "earlier agreement") : "",
+      renewedBy: a.renewedByAgreementId ? (agreements.find((x) => String(x._id) === String(a.renewedByAgreementId))?.agreementCode || "later agreement") : "",
+      noticeDocument: Boolean(a.notice?.documentId || a.notice?.documentUrl),
     };
   })
   .sort((x, y) => new Date(y.from || 0) - new Date(x.from || 0));
@@ -1148,8 +1415,8 @@ const summarizeOffice = async ({ companyId, office, bundle, today = new Date(), 
   const obligations = bundle.obligations.filter((o) => String(o.officeId) === String(office._id)).map((o) => F.obligationView(o, today));
   const ledger = bundle.ledger.filter((l) => String(l.officeId) === String(office._id));
   const deposits = {
-    OWNER: F.depositLedger(ledger.filter((l) => l.kind === "DEPOSIT"), "OWNER", ownerAgreement?.depositRequired ?? null, ownerAgreement?._id),
-    TENANT: F.depositLedger(ledger.filter((l) => l.kind === "DEPOSIT"), "TENANT", tenantAgreement?.depositRequired ?? null, tenantAgreement?._id),
+    OWNER: F.depositLedger(ledger.filter((l) => l.kind === "DEPOSIT"), "OWNER", ownerAgreement?.depositRequired ?? null, ownerAgreement ? renewalChain(agreements, ownerAgreement) : undefined),
+    TENANT: F.depositLedger(ledger.filter((l) => l.kind === "DEPOSIT"), "TENANT", tenantAgreement?.depositRequired ?? null, tenantAgreement ? renewalChain(agreements, tenantAgreement) : undefined),
   };
   if (ownerAgreement?.depositExpectedSettlementDate && !deposits.OWNER.expectedSettlementDate) deposits.OWNER.expectedSettlementDate = ownerAgreement.depositExpectedSettlementDate;
   if (tenantAgreement?.depositExpectedSettlementDate && !deposits.TENANT.expectedSettlementDate) deposits.TENANT.expectedSettlementDate = tenantAgreement.depositExpectedSettlementDate;
@@ -1269,7 +1536,32 @@ const officeDetail = async ({ user, id, today = new Date() }) => {
     displayName: officeDisplayName(office),
     statement: { lifetime: statement(null, null) },
     taxSummary: F.taxSummary(s.obligations, officeLedger),
+    tdsQuarters: F.tdsQuarters(s.obligations, officeLedger),
+    gstMonths: F.gstMonths(s.obligations, officeLedger),
     occupancy: occupancyRows({ agreements, tenants: bundle.tenants, obligations: s.obligations, transactions, ledger: officeLedger, documents: allDocs, today }),
+    operator: await getOperator(user.companyId),
+    // Every record linked to this office (13), so nothing sits on its own.
+    links: (() => {
+      const count = (kind) => officeLedger.filter((l) => l.kind === kind).length;
+      const tenantAgreements = agreements.filter((a) => a.side === "TENANT");
+      return {
+        building: office.buildingId ? { id: office.buildingId, name: office.name } : null,
+        landlord: landlord ? { id: landlord._id, name: landlord.name || landlord.legalName || "" } : null,
+        ownerAgreements: agreements.filter((a) => a.side === "OWNER").length,
+        tenantAgreements: tenantAgreements.length,
+        tenants: new Set(tenantAgreements.map((a) => String(a.tenantId || "")).filter(Boolean)).size,
+        renewals: agreements.filter((a) => a.renewalOfAgreementId).length,
+        notices: agreements.filter((a) => a.notice?.status).length,
+        obligations: s.obligations.length,
+        transactions: transactions.length,
+        deposits: count("DEPOSIT"),
+        electricityBills: count("ELECTRICITY"),
+        fitOutExpenses: count("EXPENSE"),
+        registrationExpenses: count("AGREEMENT_EXPENSE"),
+        taxRecords: count("TAX"),
+        documents: allDocs.length,
+      };
+    })(),
     landlordKyc: landlord ? await ownerKyc({ companyId: user.companyId, owner: landlord }) : null,
     landlord,
     otherContacts,
@@ -1299,9 +1591,25 @@ const periodRange = (query = {}, today = new Date()) => {
   const period = String(query.period || (query.from || query.to ? "CUSTOM" : "MONTH")).toUpperCase();
   if (period === "CUSTOM") return { period, from: query.from ? dateOf(query.from, "From") : null, to: query.to ? dateOf(query.to, "To") : null };
   if (period === "ALL") return { period, from: null, to: null };
-  if (period === "QUARTER") { const q = Math.floor(m / 3) * 3; return { period, from: new Date(Date.UTC(y, q, 1)), to: new Date(Date.UTC(y, q + 3, 0)) }; }
+  if (period === "QUARTER") {
+    // A chosen FY quarter (Q1 = Apr–Jun ... Q4 = Jan–Mar), else the current one.
+    if (query.quarter) {
+      const q = String(query.quarter).toUpperCase();
+      const fy = query.financialYear || F.financialYearOf(t);
+      const r = F.financialYearRange(fy);
+      if (!r || !/^Q[1-4]$/.test(q)) throw new EnterpriseError(400, "Choose a financial year like 2026-27 and a quarter Q1–Q4");
+      const start = new Date(Date.UTC(r.from.getUTCFullYear(), 3 + (Number(q[1]) - 1) * 3, 1));
+      return { period, quarter: q, financialYear: fy, from: start, to: new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 3, 0)) };
+    }
+    const q = Math.floor(m / 3) * 3; return { period, from: new Date(Date.UTC(y, q, 1)), to: new Date(Date.UTC(y, q + 3, 0)) };
+  }
   if (period === "FY") { const r = F.financialYearRange(query.financialYear || F.financialYearOf(t)); if (!r) throw new EnterpriseError(400, "Financial year looks like 2026-27"); return { period, ...r, financialYear: query.financialYear || F.financialYearOf(t) }; }
   if (period === "LAST_MONTH") return { period, from: new Date(Date.UTC(y, m - 1, 1)), to: new Date(Date.UTC(y, m, 0)) };
+  if (query.month) {
+    if (!/^\d{4}-\d{2}$/.test(String(query.month))) throw new EnterpriseError(400, "Month looks like 2026-11");
+    const [yy, mm] = String(query.month).split("-").map(Number);
+    return { period: "MONTH", month: query.month, from: new Date(Date.UTC(yy, mm - 1, 1)), to: new Date(Date.UTC(yy, mm, 0)) };
+  }
   return { period: "MONTH", from: new Date(Date.UTC(y, m, 1)), to: new Date(Date.UTC(y, m + 1, 0)) };
 };
 
@@ -1341,18 +1649,32 @@ const dashboard = async ({ user, query = {}, today = new Date() }) => {
     })(),
     range,
     statement: F.addStatements(statements),
-    officeStatements: summaries.map((s, i) => ({ officeId: s.office._id, name: officeDisplayName(s.office), officeCode: s.office.officeCode, status: s.office.operationalStatus, ...statements[i] })),
+    reconciliation: (() => { const r = F.reconcile({ statement: F.addStatements(statements), officeStatements: statements, obligations: bundle ? bundle.obligations : [], transactions: allTx, ledger: bundle ? bundle.ledger : [], from: range.from, to: range.to }); return { ok: r.ok, failed: r.checks.filter((c) => !c.ok).length, checks: r.checks.length }; })(),
+    officeStatements: summaries.map((s, i) => ({ officeId: s.office._id, name: officeDisplayName(s.office), officeCode: s.office.officeCode, status: s.office.operationalStatus, ...statements[i], setupInvestment: s.fitOut.totalInvestment, fitOutBudget: s.fitOut.budget, fitOutVariance: s.fitOut.totalVariance })),
     holding: {
       monthly: sum((s) => (E.HOLDING_STATUSES.includes(s.office.operationalStatus) ? s.metrics.holdingCostMonthly : 0)),
       accumulated: sum((s) => s.vacancy.accumulated),
+      currentVacancy: sum((s) => s.vacancy.current?.accumulated || 0),
     },
+    // 8: landlord rent runs on every office; rental income only on the occupied ones.
+    liability: (() => {
+      const occ = (s) => ["OCCUPIED", "NOTICE_EXIT"].includes(s.office.operationalStatus);
+      const withLease = summaries.filter((s) => s.metrics.ownerRentMonthly > 0);
+      return {
+        leasedOffices: withLease.length,
+        rentPayableMonthly: sum((s) => s.metrics.ownerRentMonthly),
+        earningOffices: summaries.filter((s) => occ(s) && s.metrics.tenantRentMonthly > 0).length,
+        rentalIncomeMonthly: sum((s) => (occ(s) ? s.metrics.tenantRentMonthly : 0)),
+        rentOnEmptyOffices: sum((s) => (occ(s) ? 0 : s.metrics.ownerRentMonthly)),
+      };
+    })(),
     investment: { fitOut: sum((s) => s.fitOut.actual), electricityConnection: sum((s) => s.fitOut.electricityConnection), total: sum((s) => s.fitOut.totalInvestment) },
     upcomingVacancies: summaries.flatMap((s) => s.alerts.filter((a) => a.type === "UPCOMING_VACANCY").map((a) => ({ officeId: s.office._id, officeName: officeDisplayName(s.office), tenantName: s.tenant?.tradeName || s.tenant?.legalName || "", date: a.date, onNotice: ["SCHEDULED", "ACTIVE"].includes(s.tenantAgreement?.notice?.status) }))).sort((a, b) => new Date(a.date) - new Date(b.date)),
     thisMonth: { payable: sum((s) => s.financial.payableThisMonth), receivable: sum((s) => s.financial.receivableThisMonth) },
     overdue: { payable: sum((s) => s.financial.payableOverdue), receivable: sum((s) => s.financial.receivableOverdue) },
     upcoming30: { payable: F.round2(upcoming.filter((o) => o.direction === "PAYABLE").reduce((a, o) => a + o.balance, 0)), receivable: F.round2(upcoming.filter((o) => o.direction === "RECEIVABLE").reduce((a, o) => a + o.balance, 0)), items: upcoming.length },
     deposits: { heldByLandlords: sum((s) => s.deposits.OWNER.outstanding), owedToTenants: sum((s) => s.deposits.TENANT.outstanding) },
-    fitOut: { budget: sum((s) => s.fitOut.budget), actual: sum((s) => s.fitOut.actual) },
+    fitOut: { budget: sum((s) => s.fitOut.budget), actual: sum((s) => s.fitOut.actual), totalInvestment: sum((s) => s.fitOut.totalInvestment), overBudgetOffices: summaries.filter((s) => s.fitOut.overBudget).length, withoutBill: sum((s) => s.fitOut.withoutBill) },
     monthlyContribution: sum((s) => s.metrics.operatingContributionMonthly),
     collections,
     alerts: summaries.flatMap((s) => s.alerts).slice(0, 200),
@@ -1381,6 +1703,7 @@ const report = async ({ user, query = {}, today = new Date() }) => {
     from, to, period: range.period,
     statements,
     portfolioStatement: F.addStatements(statements),
+    reconciliation: F.reconcile({ statement: F.addStatements(statements), officeStatements: statements, obligations: bundle.obligations, transactions, ledger: bundle.ledger, from, to }),
     taxSummary: summaries.flatMap((s) => F.taxSummary(s.obligations, s.ledger).map((r) => ({ office: officeName.get(String(s.office._id)), ...r }))),
     occupancy: summaries.flatMap((s) => occupancyRows({ agreements: bundle.agreements.filter((a) => String(a.officeId) === String(s.office._id)), tenants: bundle.tenants, obligations: s.obligations, transactions, ledger: s.ledger, today }).map((r) => ({ office: officeName.get(String(s.office._id)), ...r }))),
     agreementExpenses: bundle.ledger.filter((l) => l.kind === "AGREEMENT_EXPENSE" && inRange(l.date)).map((l) => ({ office: officeName.get(String(l.officeId)), date: l.date, side: l.side, type: l.expenseType, amount: l.amount, paid: l.amountPaid, status: l.paymentStatus, paymentDate: l.paymentDate })),
@@ -1471,10 +1794,18 @@ const partyDetail = async ({ user, kind, id, today = new Date() }) => {
     // Files of the person or entity itself (KYC, company papers), apart from agreement papers.
     documents: documents.filter((d) => !d.agreementId),
   };
-  if (kind === "owner") out.kyc = await ownerKyc({ companyId, owner: party });
+  if (kind === "owner") {
+    out.kyc = await ownerKyc({ companyId, owner: party });
+    const views = obligations.map((o) => F.obligationView(o, today));
+    const theirs = ledger.filter((l) => agreements.some((a) => String(a._id) === String(l.agreementId)));
+    out.tdsQuarters = F.tdsQuarters(views, theirs);
+    out.gstMonths = F.gstMonths(views, theirs);
+  }
   else {
     const latest = current[0] || cards[0] || null;
     out.checklist = await tenantChecklist({ companyId, tenant: party, agreementId: latest?._id || null });
+    out.tdsQuarters = F.tdsQuarters(obligations.map((o) => F.obligationView(o, today)), ledger.filter((l) => agreements.some((a) => String(a._id) === String(l.agreementId))));
+    out.gstMonths = F.gstMonths(obligations.map((o) => F.obligationView(o, today)), ledger.filter((l) => agreements.some((a) => String(a._id) === String(l.agreementId))));
     out.occupancy = occupancyRows({ agreements, tenants: [party], obligations, transactions, ledger, documents, today })
       .map((r) => ({ ...r, officeName: officeById.get(String(r.officeId)) ? officeDisplayName(officeById.get(String(r.officeId))) : "" }));
   }
@@ -1483,11 +1814,14 @@ const partyDetail = async ({ user, kind, id, today = new Date() }) => {
 
 /* Buildings and their units (2.2): one building, many office units. */
 const listBuildings = async ({ companyId }) => {
-  const offices = await Office.find({ companyId }).select("name address buildingKey unit floor officeCode operationalStatus").sort({ name: 1, unit: 1 }).lean();
+  const offices = await Office.find({ companyId }).select("name address buildingKey buildingId unit floor officeCode operationalStatus").sort({ name: 1, unit: 1 }).lean();
+  const records = await require("../models/Building").find({ companyId, _id: { $in: offices.map((o) => o.buildingId).filter(Boolean) } }).select("buildingCode name address").lean();
+  const recordById = new Map(records.map((b) => [String(b._id), b]));
   const map = new Map();
   offices.forEach((o) => {
-    const key = o.buildingKey || buildingKeyOf(o.name);
-    const b = map.get(key) || { key, name: o.name, address: o.address, units: [] };
+    const rec = o.buildingId ? recordById.get(String(o.buildingId)) : null;
+    const key = rec ? String(rec._id) : o.buildingKey || buildingKeyOf(o.name);
+    const b = map.get(key) || { key, _id: rec?._id || null, buildingCode: rec?.buildingCode || "", name: rec?.name || o.name, address: rec?.address || o.address, units: [] };
     b.units.push({ _id: o._id, unit: o.unit, floor: o.floor, officeCode: o.officeCode, status: o.operationalStatus });
     if (!b.address && o.address) b.address = o.address;
     map.set(key, b);
@@ -1548,6 +1882,9 @@ const runReminders = async ({ companyId = null, today = new Date() } = {}) => {
     // Notices whose start date has come take effect first (11).
     // eslint-disable-next-line no-await-in-loop
     await activateDueNotices({ companyId: cid, today });
+    // Renewals whose start date has come become the current agreement (13).
+    // eslint-disable-next-line no-await-in-loop
+    await switchDueRenewals({ companyId: cid, today });
     // eslint-disable-next-line no-await-in-loop
     const offices = await Office.find({ companyId: cid }).lean();
     if (!offices.length) continue;
@@ -1617,6 +1954,10 @@ const markReminderDone = async ({ user, id, body = {} }) => {
 };
 
 module.exports = {
+  checkDateCorrections,
+  resolveBuilding,
+  updateBuildingForUnits,
+  linkOfficesToBuildings,
   partyDetail,
   buildingKeyOf,
   setOfficeStatus,
@@ -1625,6 +1966,12 @@ module.exports = {
   ownerChecklistItems,
   recordNotice,
   activateDueNotices,
+  renewalBody,
+  renewalChain,
+  renewAgreement,
+  switchDueRenewals,
+  getOperator,
+  updateOperator,
   endOccupancy,
   occupancyRows,
   officeDisplayName,

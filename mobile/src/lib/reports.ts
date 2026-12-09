@@ -83,7 +83,7 @@ const inRange = (value: string | undefined, bounds: DayRange | null) => {
 };
 
 /* Web getLeadRangeDate: a finished lead counts in the period it finished, an open one in the period it came in. */
-export const rangeDateOf = (lead: ReportLead) => (["CLOSED", "LOST", "INVALID"].includes(upper(lead.status)) ? lead.updatedAt || lead.createdAt : lead.createdAt);
+export const rangeDateOf = (lead: ReportLead) => (["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"].includes(upper(lead.status)) ? lead.updatedAt || lead.createdAt : lead.createdAt);
 
 export const sourceLabel = (lead: ReportLead) => {
   if (lead.sourceChannel) return lead.sourceChannel;

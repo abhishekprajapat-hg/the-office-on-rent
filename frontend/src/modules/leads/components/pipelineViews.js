@@ -14,7 +14,7 @@ export const PIPELINE_VIEWS = {
 };
 
 /** Statuses that are out of the pipeline: nothing here is ever "needs action". */
-export const TERMINAL_STATUSES = new Set(["CLOSED", "LOST", "INVALID"]);
+export const TERMINAL_STATUSES = new Set(["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"]);
 
 export const startOfDayMs = (ms) => {
   const date = new Date(ms);
@@ -107,4 +107,15 @@ export const formatBudgetRange = (requirements = {}) => {
   if (max) return max;
   if (min) return min;
   return "—";
+};
+
+// When the lead came in: the time typed in Add Lead, else when it was added.
+// The year shows only when it isn't this year, to keep the line short.
+export const formatLeadTime = (lead) => {
+  const value = lead?.leadAt || lead?.createdAt;
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleString("en-IN", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit" });
 };

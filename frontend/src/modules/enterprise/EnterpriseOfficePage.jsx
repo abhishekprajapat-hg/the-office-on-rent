@@ -12,7 +12,7 @@ import {
 import { FNT, MUT, field } from "../inventory/components/contactGlassTokens";
 import { Btn, ErrorLine, Input, Panel, Select, Stat, Table, Tag } from "../database/dbUi";
 import {
-  AgreementDialog, ChargeDialog, EndOccupancyDialog, LedgerDialog, NoticeDialog, ObligationActionDialog, OfficeCostFields, OwnerContactChips, OwnerKycPanel, PaymentDialog, StaffSelect, TenantDialog, TenantPicker,
+  AgreementDialog, ChargeDialog, EndOccupancyDialog, PortalCheckDialog, FitOutBudgetDialog, OperatorDialog, RenewAgreementDialog, GstMonthTable, TdsQuarterTable, LedgerDialog, NoticeDialog, ObligationActionDialog, OfficeCostFields, OwnerContactChips, OwnerKycPanel, PaymentDialog, StaffSelect, TenantDialog, TenantPicker,
   WizardInput, WizardSelect, WizardTextArea,
 } from "./enterpriseForms";
 import { tenureLabel } from "../../utils/noticePeriod";
@@ -40,7 +40,8 @@ const EnterpriseOfficePage = () => {
   const { data: d, error, setError, reload: load } = useLoader(() => getOffice(officeId), [officeId]);
   const [dialog, setDialog] = useState(null);
   if (!d) return <div className="p-5"><ErrorLine message={error} /></div>;
-  const { office, ownerAgreement, tenantAgreement, tenant, obligations, deposits, fitOut, checklist, alerts, metrics, financial, landlord, transactions, ledger, escalations, assignedUser, otherContacts = [], reminders = [], vacancy = {}, occupancy = [], taxSummary = [] } = d;
+  const { office, ownerAgreement, tenantAgreement, tenant, obligations, deposits, fitOut, checklist, alerts, metrics, financial, landlord, transactions, ledger, escalations, assignedUser, otherContacts = [], reminders = [], vacancy = {}, occupancy = [], taxSummary = [], links = null, operator = null, agreements: allAgreements = [] } = d;
+  const renewalOf = (a) => (a?.renewedByAgreementId ? allAgreements.find((x) => String(x._id) === String(a.renewedByAgreementId)) : null);
   const noticeOpen = ["SCHEDULED", "ACTIVE"].includes(tenantAgreement?.notice?.status);
   const canDownload = Boolean(canDownloadClientDocuments) || String(role || "").toUpperCase() === "ADMIN";
   const close = () => setDialog(null);
@@ -59,7 +60,7 @@ const EnterpriseOfficePage = () => {
             <Tag tone={STATUS_TONE[office.operationalStatus] || "mute"}>{statusLabel(office.operationalStatus)}</Tag>
             <Tag tone="mute">Fit-out: {titleCase(office.fitOutStatus)}</Tag>
             {noticeOpen ? <Tag tone="warn">Vacating {fmtDate(tenantAgreement.notice.expectedVacatingDate)}</Tag> : null}
-            <span>· Building {office.name}</span>{office.unit ? <span>· Unit {office.unit}</span> : null}{office.floor ? <span>· floor {office.floor}</span> : null}
+            <span>· Building {office.buildingId ? <Link to={`/database/buildings/${office.buildingId}`} style={{ color: "var(--g-b)" }}>{office.name}</Link> : office.name}</span>{office.unit ? <span>· Unit {office.unit}</span> : null}{office.floor ? <span>· floor {office.floor}</span> : null}
             {office.area ? <span>· {office.area} {office.areaBasis}</span> : null}
             <span>· {assignedUser ? `Handled by ${assignedUser.name}` : "No one assigned"}</span>
           </div>
@@ -88,11 +89,33 @@ const EnterpriseOfficePage = () => {
             <Stat label="Owe landlord" value={money(financial.payableOutstanding)} tone="warn" note={`Overdue ${money(financial.payableOverdue)}`} />
             <Stat label="Tenant owes" value={money(financial.receivableOutstanding)} tone="info" note={`Overdue ${money(financial.receivableOverdue)}`} />
             <Stat label="Holding cost / month" value={money(metrics.holdingCostMonthly)} tone={vacancy.currentlyVacant ? "bad" : "mute"} note={`Rent ${money(metrics.holdingBreakdown?.rent)} · maint. ${money(metrics.holdingBreakdown?.maintenance)} · elec. ${money(metrics.holdingBreakdown?.electricity)} · other ${money(metrics.holdingBreakdown?.other)}`} />
-            <Stat label="Vacancy so far" value={`${vacancy.days || 0} days`} tone={vacancy.days ? "warn" : "mute"} note={`Accumulated ${money(vacancy.accumulated)}${vacancy.vacantSince ? ` · vacant since ${fmtDate(vacancy.vacantSince)}` : ""}`} />
+            <Stat label="Current vacancy" value={vacancy.currentlyVacant ? `${vacancy.current?.days || 0} days` : "Let"} tone={vacancy.currentlyVacant ? "bad" : "mute"} note={vacancy.currentlyVacant ? `${vacancy.current?.months || 0} months · cost so far ${money(vacancy.current?.accumulated)}${vacancy.current?.since ? ` · since ${fmtDate(vacancy.current.since)}` : ""}` : "Not vacant now"} />
+            <Stat label="All vacancy so far" value={`${vacancy.days || 0} days`} tone={vacancy.days ? "warn" : "mute"} note={`Accumulated ${money(vacancy.accumulated)} since the lease began`} />
             <Stat label="Total investment" value={money(metrics.totalInvestment)} note="Fit-out + electricity connection + registration" />
             <Stat label="Revenue / month" value={money(metrics.revenueMonthly)} tone="info" note={`Expenses ${money(metrics.expensesMonthly)}`} />
           </div>
           <p className="text-[12px]" style={FNT}>{metrics.basis}</p>
+          {links ? <Panel title="Linked records" icon={FileText}>
+            <div className="flex flex-wrap gap-1.5 text-[12.5px]">
+              {links.building ? <Link to={`/database/buildings/${links.building.id}`}><Tag tone="info">Building · {links.building.name}</Tag></Link> : <Tag tone="warn">No building linked</Tag>}
+              {links.landlord ? <Link to={`/enterprise/owners/${links.landlord.id}`}><Tag tone="info">Landlord · {links.landlord.name}</Tag></Link> : <Tag tone="warn">No landlord</Tag>}
+              <Tag tone="a">Operator · {operator?.legalName || "The Office On Rent"}</Tag>
+              {[["Landlord agreements", links.ownerAgreements], ["Tenant agreements", links.tenantAgreements], ["Tenants over time", links.tenants], ["Renewals", links.renewals], ["Notices", links.notices], ["Rent & charges", links.obligations], ["Payments", links.transactions], ["Deposit entries", links.deposits], ["Electricity bills", links.electricityBills], ["Fit-out expenses", links.fitOutExpenses], ["Registration expenses", links.registrationExpenses], ["Tax records", links.taxRecords], ["Documents", links.documents]].map(([l, n]) => <Tag key={l} tone={n ? "mute" : "mute"}>{l} · {n}</Tag>)}
+            </div>
+            <p className="mt-2 text-[12px]" style={FNT}>Every record here carries this office, and the agreement it belongs to; each tenant period and each renewal is its own agreement.</p>
+          </Panel> : null}
+          {(vacancy.byStatus || []).length ? <Panel title="Holding cost by status period" icon={Landmark}>
+            <Table rows={[...vacancy.byStatus].reverse()} rowKey={(r) => `${r.status}-${r.from}`} columns={[
+              { key: "s", label: "Status", render: (r) => <Tag tone={STATUS_TONE[r.status] || "mute"}>{statusLabel(r.status)}</Tag> },
+              { key: "d", label: "Dates", render: (r) => <span>{fmtDate(r.from)} – {r.to ? fmtDate(r.to) : "now"}<div className="text-[11px]" style={FNT}>{r.days} days{r.rentFreeDays ? ` · ${r.rentFreeDays} rent-free` : ""}</div></span> },
+              { key: "r", label: "Lease rent", right: true, render: (r) => money(r.rent) },
+              { key: "m", label: "Maintenance", right: true, render: (r) => money(r.maintenance) },
+              { key: "e", label: "Electricity", right: true, render: (r) => money(r.electricity) },
+              { key: "o", label: "Other", right: true, render: (r) => money(r.other) },
+              { key: "t", label: "Holding cost", right: true, render: (r) => <b>{money(r.total)}</b> },
+            ]} />
+            <p className="mt-2 text-[12px]" style={FNT}>Each period is costed on its real status dates and the lease terms on those days: rent-free days cost no rent, rent starts on the rent commencement date, and electricity stops on the tenant's hand-over. Occupied and notice periods are not vacancy (the tenant pays).</p>
+          </Panel> : null}
           <Panel title={`Reminders · ${reminders.length} open`} icon={BellRing}>
             <ReminderList reminders={reminders} showOffice={false} onChanged={load} onError={setError} empty="No open reminders for this office" />
             <p className="mt-2 text-[12px]" style={FNT}>Sent to Admin, Managers and the assigned employee (and to their phones when notifications are on). Overdue money is reminded every week.</p>
@@ -121,6 +144,9 @@ const EnterpriseOfficePage = () => {
       {tab === "owner" ? (
         <AgreementPanel side="OWNER" agreement={ownerAgreement} party={landlord ? <span className="flex flex-col gap-1.5"><Link to="/enterprise/owners" style={{ color: "var(--g-b)" }}>{landlord.name}</Link><OwnerContactChips owner={landlord} /></span> : <span style={{ color: "var(--g-warn)" }}>Enterprise Owner not set</span>}
           escalations={escalations.OWNER} onEdit={() => setDialog({ kind: "agreement", side: "OWNER", agreement: ownerAgreement ? { ...ownerAgreement, landlord, otherContacts } : null })}
+          renewal={renewalOf(ownerAgreement)} onOpenRenewal={(r) => setDialog({ kind: "agreement", side: "OWNER", agreement: { ...r, landlord, otherContacts } })}
+          onRenew={canManage && ownerAgreement && !ownerAgreement.renewedByAgreementId && ["ACTIVE", "NOTICE", "EXPIRED"].includes(ownerAgreement.status) ? () => setDialog({ kind: "renew", agreement: ownerAgreement }) : null}
+          operator={operator} canManage={canManage} onEditOperator={() => setDialog({ kind: "operator" })}
           onNotice={ownerAgreement && ["ACTIVE", "NOTICE"].includes(ownerAgreement.status) ? () => setDialog({ kind: "notice", agreement: ownerAgreement }) : null} />
       ) : null}
       {tab === "owner" && landlord ? (
@@ -160,7 +186,10 @@ const EnterpriseOfficePage = () => {
             </Panel>
           )}
           {tenantAgreement ? (
-            <AgreementPanel side="TENANT" agreement={tenantAgreement} party={tenant?.legalName} escalations={escalations.TENANT} onEdit={() => setDialog({ kind: "agreement", side: "TENANT", agreement: tenantAgreement, tenantId: tenantAgreement.tenantId })} />
+            <AgreementPanel side="TENANT" agreement={tenantAgreement} party={tenant?.legalName} escalations={escalations.TENANT} onEdit={() => setDialog({ kind: "agreement", side: "TENANT", agreement: tenantAgreement, tenantId: tenantAgreement.tenantId })}
+              renewal={renewalOf(tenantAgreement)} onOpenRenewal={(r) => setDialog({ kind: "agreement", side: "TENANT", agreement: r, tenantId: r.tenantId })}
+              onRenew={canManage && !tenantAgreement.renewedByAgreementId && !tenantAgreement.occupancyEndedAt && ["ACTIVE", "NOTICE", "EXPIRED"].includes(tenantAgreement.status) && tenantAgreement.notice?.status !== "ACTIVE" ? () => setDialog({ kind: "renew", agreement: tenantAgreement }) : null}
+              operator={operator} canManage={canManage} onEditOperator={() => setDialog({ kind: "operator" })} />
           ) : null}
           <OccupancyHistory rows={occupancy} />
         </>
@@ -197,14 +226,24 @@ const EnterpriseOfficePage = () => {
       ) : null}
 
       {tab === "fitout" ? (
-        <Panel title="Fit-out" icon={Hammer} action={<Btn tone="primary" onClick={() => setDialog({ kind: "ledger", ledgerKind: "EXPENSE" })}><Plus size={14} /> Expense</Btn>}>
+        <Panel title="Fit-out" icon={Hammer} action={<div className="flex gap-2">{canManage ? <Btn onClick={() => setDialog({ kind: "fitOutBudget" })}>Approve budget</Btn> : null}<Btn tone="primary" onClick={() => setDialog({ kind: "ledger", ledgerKind: "EXPENSE" })}><Plus size={14} /> Expense</Btn></div>}>
           <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="Budget" value={money(fitOut.budget)} />
+            <Stat label="Approved budget" value={money(fitOut.budget)} note={fitOut.approval ? `by ${fitOut.approval.byName} · ${fmtDate(fitOut.approval.at)}` : "Not approved yet"} />
             <Stat label="Actual" value={money(fitOut.actual)} tone={fitOut.overBudget ? "bad" : "a"} note={fitOut.variance != null ? (fitOut.overBudget ? `Over by ${money(-fitOut.variance)}` : `Under by ${money(fitOut.variance)}`) : "No budget set"} />
             <Stat label="Paid to vendors" value={money(fitOut.vendorPaid)} tone="ok" />
             <Stat label="Owed to vendors" value={money(fitOut.vendorOutstanding)} tone="warn" />
+            <Stat label="Electricity connection" value={office.electricityConnection === "NO" ? money(fitOut.electricityConnection) : office.electricityConnection === "YES" ? "Available" : "Not recorded"} note={office.electricityConnection === "NO" ? "Paid by us - part of setup investment" : undefined} />
+            <Stat label="Total setup investment" value={money(fitOut.totalInvestment)} tone="a" note={`Fit-out + electricity connection${fitOut.totalVariance != null ? ` · ${fitOut.totalVariance < 0 ? `over budget by ${money(-fitOut.totalVariance)}` : `${money(fitOut.totalVariance)} within budget`}` : ""}`} />
+            <Stat label="Bills uploaded" value={`${(fitOut.items || 0) - (fitOut.withoutBill || 0)} / ${fitOut.items || 0}`} tone={fitOut.withoutBill ? "warn" : "ok"} note={fitOut.withoutBill ? `${fitOut.withoutBill} expense(s) still need a bill` : "Every expense has its bill"} />
           </div>
-          <div className="mb-3 flex flex-wrap gap-1.5">{Object.entries(fitOut.byCategory || {}).map(([k, v]) => <Tag key={k} tone="a">{titleCase(k)} {money(v)}</Tag>)}</div>
+          <Table rows={fitOut.categories || []} rowKey={(r) => r.category} empty="Set a budget by head with Approve budget, or add an expense" columns={[
+            { key: "c", label: "Head", render: (r) => <b>{titleCase(r.category)}</b> },
+            { key: "b", label: "Approved budget", right: true, render: (r) => (r.budget == null ? "–" : money(r.budget)) },
+            { key: "a", label: "Actual spend", right: true, render: (r) => money(r.actual) },
+            { key: "v", label: "Variance", right: true, render: (r) => (r.variance == null ? "–" : <span style={{ color: r.variance < 0 ? "var(--g-warn)" : undefined }}>{r.variance < 0 ? `over ${money(-r.variance)}` : `${money(r.variance)} left`}</span>) },
+            { key: "f", label: "Bills", right: true, render: (r) => r.bills },
+          ]} />
+          <div className="mb-3" />
           <Table rows={ledger.filter((l) => l.kind === "EXPENSE")} empty="No expense yet" columns={[
             { key: "d", label: "Date", render: (e) => fmtDate(e.date) },
             { key: "c", label: "Category", render: (e) => titleCase(e.category) },
@@ -218,7 +257,7 @@ const EnterpriseOfficePage = () => {
         </Panel>
       ) : null}
 
-      {tab === "costs" ? <CostsTab office={office} ledger={ledger} taxSummary={taxSummary} canManage={canManage} canDownload={canDownload} setDialog={setDialog} reload={load} setError={setError} /> : null}
+      {tab === "costs" ? <CostsTab office={office} ledger={ledger} taxSummary={taxSummary} tdsQuarters={d.tdsQuarters || []} gstMonths={d.gstMonths || []} canManage={canManage} canDownload={canDownload} setDialog={setDialog} reload={load} setError={setError} /> : null}
       {tab === "statement" ? <StatementTab officeId={office._id} /> : null}
 
       {tab === "documents" ? (
@@ -237,13 +276,16 @@ const EnterpriseOfficePage = () => {
       {dialog?.kind === "payment" ? <PaymentDialog officeId={office._id} direction={dialog.direction} obligations={obligations} transaction={dialog.transaction} onClose={close} onSaved={done} /> : null}
       {dialog?.kind === "action" ? <ObligationActionDialog obligation={dialog.obligation} action={dialog.action} onClose={close} onSaved={done} /> : null}
       {dialog?.kind === "charge" ? <ChargeDialog officeId={office._id} direction={dialog.direction} agreementId={dialog.agreementId} onClose={close} onSaved={done} /> : null}
+      {dialog?.kind === "renew" ? <RenewAgreementDialog agreement={dialog.agreement} onClose={close} onSaved={done} /> : null}
+      {dialog?.kind === "operator" ? <OperatorDialog operator={operator} onClose={close} onSaved={done} /> : null}
+      {dialog?.kind === "fitOutBudget" ? <FitOutBudgetDialog office={office} onClose={close} onSaved={done} /> : null}
       {dialog?.kind === "ledger" ? <LedgerDialog officeId={office._id} kind={dialog.ledgerKind} side={dialog.side} defaults={dialog.defaults} agreementId={dialog.side === "OWNER" ? ownerAgreement?._id : tenantAgreement?._id} onClose={close} onSaved={done} /> : null}
     </div>
     </div>
   );
 };
 
-const AgreementPanel = ({ side, agreement, party, escalations = [], onEdit, onNotice = null }) => {
+const AgreementPanel = ({ side, agreement, party, escalations = [], onEdit, onNotice = null, onRenew = null, renewal = null, onOpenRenewal = null, operator = null, canManage = false, onEditOperator = null }) => {
   if (!agreement) {
     return (
       <Panel title={side === "OWNER" ? "Owner master lease" : "Tenant agreement"} icon={Landmark}>
@@ -253,11 +295,16 @@ const AgreementPanel = ({ side, agreement, party, escalations = [], onEdit, onNo
     );
   }
   const a = agreement;
+  // As recorded on the agreement when it was made; the current operator details otherwise.
+  const op = a.operator?.legalName ? a.operator : operator;
   const row = (l, v) => <div className="flex justify-between gap-3 py-1 text-[13px]" style={{ borderTop: "1px solid var(--g-div)" }}><span style={MUT}>{l}</span><span className="text-right font-medium">{v ?? "–"}</span></div>;
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Panel title={`${side === "OWNER" ? "Owner master lease" : "Tenant agreement"} · ${a.agreementCode}`} icon={Landmark} action={<span className="flex gap-1.5">{onNotice && !["SCHEDULED", "ACTIVE"].includes(a.notice?.status) ? <Btn onClick={onNotice}><BellRing size={14} /> Record notice</Btn> : null}<Btn onClick={onEdit}>Edit / amend</Btn></span>}>
+      <Panel title={`${side === "OWNER" ? "Owner master lease" : "Tenant agreement"} · ${a.agreementCode}`} icon={Landmark} action={<span className="flex gap-1.5">{onNotice && !["SCHEDULED", "ACTIVE"].includes(a.notice?.status) ? <Btn onClick={onNotice}><BellRing size={14} /> Record notice</Btn> : null}{onRenew ? <Btn onClick={onRenew}>Renew</Btn> : null}<Btn onClick={onEdit}>Edit / amend</Btn></span>}>
         {row(side === "OWNER" ? "Landlord" : "Tenant", party)}
+        {row(side === "OWNER" ? "Lessee (operator)" : "Licensor (operator)", <span>{op?.legalName || "The Office On Rent"}<span className="block text-[11px] font-normal" style={FNT}>{[op?.gstin && `GSTIN ${op.gstin}`, op?.pan && `PAN ${op.pan}`, op?.tan && `TAN ${op.tan}`].filter(Boolean).join(" · ")}{canManage && onEditOperator ? <button type="button" className="ml-1 underline" onClick={onEditOperator}>edit</button> : null}</span></span>)}
+        {a.renewalOfAgreementId ? row("Renewal of", "an earlier agreement (see occupancy history)") : null}
+        {renewal ? row("Renewed by", <span>{renewal.agreementCode} · {titleCase(renewal.status)} · from {fmtDate(renewal.commencementDate)} {onOpenRenewal ? <button type="button" className="ml-1 underline" style={{ color: "var(--g-b)" }} onClick={() => onOpenRenewal(renewal)}>open</button> : null}</span>) : null}
         {row("Status", <Tag tone={a.status === "ACTIVE" ? "ok" : a.status === "NOTICE" ? "warn" : "mute"}>{titleCase(a.status)}</Tag>)}
         {row("Type", a.agreementType || "–")}
         {row("Signed", fmtDate(a.signingDate))}
@@ -462,23 +509,25 @@ export const OccupancyHistory = ({ rows = [], showOffice = false }) => (
   <Panel title={`Occupancy history · ${rows.length}`} icon={History}>
     <Table rows={rows} rowKey={(r) => r.agreementId} empty="No tenant yet" columns={[
       ...(showOffice ? [{ key: "office", label: "Office", render: (r) => <Link to={`/enterprise/offices/${r.officeId}`} style={{ color: "var(--g-b)" }}>{r.officeName}</Link> }] : []),
-      { key: "t", label: "Tenant", render: (r) => <span><b>{r.tenantName}</b><div className="text-[11.5px]" style={FNT}>{[r.agreementCode, r.contacts?.[0] && `${r.contacts[0].name}${r.contacts[0].phone ? ` · ${r.contacts[0].phone}` : ""}`].filter(Boolean).join(" · ")}</div></span> },
+      { key: "t", label: "Tenant", render: (r) => <span>{r.tenantId ? <Link to={`/enterprise/tenants/${r.tenantId}`} className="font-semibold" style={{ color: "var(--g-b)" }}>{r.tenantName}</Link> : <b>{r.tenantName}</b>}<div className="text-[11.5px]" style={FNT}>{[r.agreementCode, r.contacts?.[0] && `${r.contacts[0].name}${r.contacts[0].phone ? ` · ${r.contacts[0].phone}` : ""}`].filter(Boolean).join(" · ")}</div></span> },
       { key: "p", label: "Occupancy period", render: (r) => <span>{fmtDate(r.from)} – {r.to ? fmtDate(r.to) : "Present"}{!r.to && r.expectedEnd ? <div className="text-[11.5px]" style={FNT}>ends {fmtDate(r.expectedEnd)}</div> : null}</span> },
       { key: "s", label: "Status", render: (r) => <Tag tone={OCC_TONE[r.status] || "mute"}>{OCC_LABEL[r.status] || titleCase(r.status)}</Tag> },
       { key: "rent", label: "Rent / month", right: true, render: (r) => money(r.rent) },
       { key: "b", label: "Billed / received", right: true, render: (r) => <span>{money(r.billed)}<div className="text-[11px]" style={FNT}>received {money(r.received)}{r.tdsByTenant ? ` + TDS ${money(r.tdsByTenant)}` : ""}</div></span> },
       { key: "d", label: "Deposit", right: true, render: (r) => <span>{money(r.deposit?.collected)}<div className="text-[11px]" style={FNT}>held {money(r.deposit?.held)}</div></span> },
       { key: "n", label: "Notice / exit", render: (r) => <span className="text-[12px]" style={MUT}>{r.notice ? `Notice ${fmtDate(r.notice.activationDate)} → ${fmtDate(r.notice.expectedVacatingDate)}` : ""}{r.endReason ? `${r.notice ? " · " : ""}${r.endReason}` : ""}{!r.notice && !r.endReason ? "–" : ""}</span> },
-      { key: "docs", label: "Docs", right: true, render: (r) => r.documents },
+      { key: "ren", label: "Renewal", render: (r) => <span className="text-[12px]" style={MUT}>{[r.renewalOf && `renews ${r.renewalOf}`, r.renewedBy && `renewed by ${r.renewedBy}`].filter(Boolean).join(" · ") || "–"}</span> },
+      { key: "docs", label: "Docs · tax", right: true, render: (r) => <span>{r.documents}<div className="text-[11px]" style={FNT}>{r.taxRecords || 0} TDS/GST{r.noticeDocument ? " · notice letter" : ""}</div></span> },
     ]} />
-    <p className="mt-2 text-[12px]" style={FNT}>Each tenant keeps their own record: agreements, documents, rent, deposits, TDS / GST and notice. Nothing is overwritten when a tenant changes.</p>
+    <p className="mt-2 text-[12px]" style={FNT}>Each tenant period is its own record: agreements, documents, rent, deposits, TDS / GST and notice. Nothing is overwritten when a tenant changes — open a tenant's name for their full record.</p>
   </Panel>
 );
 
 /* Electricity (5.1-5.3), registration / agreement expenses (4.5) and TDS / GST (6.2, 7) of one office. */
 const TAX_TONE = { PENDING: "warn", DEPOSITED: "info", CERTIFICATE_RECEIVED: "info", VERIFIED: "ok", MISMATCH: "bad", FILED: "ok" };
-const CostsTab = ({ office, ledger, taxSummary, canManage, canDownload, setDialog, reload, setError }) => {
+const CostsTab = ({ office, ledger, taxSummary, tdsQuarters = [], gstMonths = [], canManage, canDownload, setDialog, reload, setError }) => {
   const meta = useEnterpriseMeta();
+  const [portalBill, setPortalBill] = useState(null);
   const bills = ledger.filter((l) => l.kind === "ELECTRICITY").sort((a, b) => new Date(b.billingMonth) - new Date(a.billingMonth));
   const regs = ledger.filter((l) => l.kind === "AGREEMENT_EXPENSE");
   const taxes = ledger.filter((l) => l.kind === "TAX");
@@ -487,24 +536,29 @@ const CostsTab = ({ office, ledger, taxSummary, canManage, canDownload, setDialo
   const e = office.electricity || {};
   return (
     <div className="flex flex-col gap-4">
+      {portalBill ? <PortalCheckDialog bill={portalBill} office={office} onClose={() => setPortalBill(null)} onSaved={reload} /> : null}
       <Panel title="Electricity" icon={Zap} action={<Btn tone="primary" onClick={() => setDialog({ kind: "ledger", ledgerKind: "ELECTRICITY", defaults: { provider: e.provider || "" } })}><Plus size={14} /> Bill</Btn>}>
         <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="Connection" value={office.electricityConnection === "YES" ? "Available" : office.electricityConnection === "NO" ? "Paid for" : "Not recorded"} note={office.electricityConnection === "NO" ? `Expense ${money(office.electricityConnectionCost)} (in setup investment)` : undefined} />
           <Stat label="We pay while vacant" value={e.applicable ? "Yes" : "No"} note={e.applicable ? `${e.billingType === "METER" ? "Meter-based" : e.billingType === "FIXED" ? "Fixed" : ""} · about ${money(e.monthlyAmount)} / month` : "Edit office to change"} />
-          <Stat label="Provider · IVRS" value={e.provider || "–"} note={e.consumerNumber ? `IVRS ${e.consumerNumber}` : undefined} />
+          <Stat label="Provider · IVRS" value={e.provider || "–"} note={[e.consumerNumber ? `IVRS ${e.consumerNumber}` : "", e.portalUrl ? "portal link saved" : ""].filter(Boolean).join(" · ") || undefined} />
           <Stat label="Bills outstanding" value={money(bills.reduce((a, b) => a + Math.max(0, (b.amount || 0) - (b.amountPaid || 0)), 0))} tone="warn" note={`${bills.length} bill(s) · ${money(total(bills))} total`} />
         </div>
         <Table rows={bills} empty="No electricity bill recorded" columns={[
           { key: "m", label: "Month", render: (b) => (b.billingMonth ? new Date(b.billingMonth).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }) : "–") },
           { key: "a", label: "Bill (building)", right: true, render: (b) => money(b.amount) },
-          { key: "pa", label: "Portal (IVRS)", right: true, render: (b) => (b.portalAmount == null ? <Btn onClick={() => { const v = window.prompt("Amount shown on the electricity board portal for this IVRS number (₹)", ""); if (v !== null && v !== "") patch(b, { portalAmount: Number(v) }); }}>Check</Btn> : <span>{money(b.portalAmount)}{Math.abs((b.amount || 0) - b.portalAmount) > 0.5 ? <div className="text-[11px]" style={{ color: "var(--g-warn)" }}>diff {money((b.amount || 0) - b.portalAmount)}</div> : <div className="text-[11px]" style={{ color: "var(--g-ok, green)" }}>matches</div>}</span>) },
+          { key: "pa", label: "Portal (IVRS)", right: true, render: (b) => (b.portalAmount == null ? <Btn onClick={() => setPortalBill(b)}>Check</Btn> : <button type="button" className="text-right" onClick={() => setPortalBill(b)} title="Open the IVRS check">
+            {money(b.portalAmount)}{Math.abs((b.amount || 0) - b.portalAmount) > 0.5 ? <div className="text-[11px]" style={{ color: "var(--g-warn)" }}>diff {money((b.amount || 0) - b.portalAmount)}</div> : <div className="text-[11px]" style={{ color: "var(--g-ok, green)" }}>matches</div>}
+            <div className="text-[11px]" style={FNT}>{[b.portalBillingPeriod, b.portalOutstanding != null ? `due ${money(b.portalOutstanding)}` : "", b.portalDueDate ? `by ${fmtDate(b.portalDueDate)}` : "", b.portalConsumerName].filter(Boolean).join(" · ")}</div>
+            {b.portalCheckedByName ? <div className="text-[10.5px]" style={FNT}>checked by {b.portalCheckedByName} {fmtDate(b.portalCheckedAt)}</div> : null}
+          </button>) },
           { key: "d", label: "Due", render: (b) => fmtDate(b.dueDate) },
           { key: "s", label: "Status", render: (b) => <Tag tone={b.paymentStatus === "PAID" ? "ok" : b.paymentStatus === "PARTIALLY_PAID" ? "info" : "warn"}>{titleCase(b.paymentStatus)}</Tag> },
           { key: "pd", label: "Paid on", render: (b) => fmtDate(b.paymentDate) },
           { key: "f", label: "Bill / receipt", render: (b) => <Attachments files={b.attachments} canDownload={canDownload} target="ledger" id={b._id} onChanged={reload} onError={setError} /> },
           { key: "x", label: "", render: (b) => (b.paymentStatus !== "PAID" ? <Btn onClick={() => { const v = window.prompt("Total paid so far (₹)", b.amount); if (v !== null) patch(b, { amountPaid: Number(v), paymentDate: new Date().toISOString().slice(0, 10) }); }}>Mark paid</Btn> : null) },
         ]} />
-        <p className="mt-2 text-[12px]" style={FNT}>Electricity counts in the vacancy holding cost until the tenant takes possession. IVRS check: open the electricity board's bill page with this IVRS number, enter the amount it shows, and any difference from the building's bill is flagged. There is no public API for automatic fetching - see docs/IVRS_ELECTRICITY_FEASIBILITY.md.</p>
+        <p className="mt-2 text-[12px]" style={FNT}>Electricity counts in the vacancy holding cost until the tenant takes possession. Tracked only while the office is empty: it stops on the tenant's electricity hand-over date (set on the tenant agreement; otherwise possession, else commencement). IVRS check: press Check, open the board's bill page, and type the last bill, outstanding, billing period, due date and consumer name it shows; any difference from the building's bill is flagged. The board offers no public API - see docs/IVRS_ELECTRICITY_FEASIBILITY.md.</p>
       </Panel>
 
       <Panel title="Registration and agreement expenses" icon={Scale} action={<Btn tone="primary" onClick={() => setDialog({ kind: "ledger", ledgerKind: "AGREEMENT_EXPENSE", defaults: { side: "OWNER" } })}><Plus size={14} /> Expense</Btn>}>
@@ -521,7 +575,9 @@ const CostsTab = ({ office, ledger, taxSummary, canManage, canDownload, setDialo
           { key: "st", label: "Status", render: (r) => <Tag tone={r.paymentStatus === "PAID" ? "ok" : "warn"}>{titleCase(r.paymentStatus)}</Tag> },
           { key: "pd", label: "Paid on", render: (r) => fmtDate(r.paymentDate) },
           { key: "f", label: "Receipt", render: (r) => <Attachments files={r.attachments} canDownload={canDownload} target="ledger" id={r._id} onChanged={reload} onError={setError} /> },
+          { key: "x", label: "", render: (r) => (r.paymentStatus !== "PAID" ? <Btn onClick={() => { const v = window.prompt(`Total paid so far (₹) - outstanding ${money((r.amount || 0) - (r.amountPaid || 0))}`, r.amount); if (v === null) return; const d = window.prompt("Payment date (YYYY-MM-DD)", new Date().toISOString().slice(0, 10)); if (d === null) return; patch(r, { amountPaid: Number(v), paymentDate: d }); }}>Mark paid</Btn> : null) },
         ]} />
+        {regs.some((r) => r.paymentStatus !== "PAID") ? <p className="mt-2 text-[12px]" style={{ color: "var(--g-warn)" }}>Unpaid: {money(regs.reduce((a, r) => a + Math.max(0, (r.amount || 0) - (r.amountPaid || 0)), 0))}</p> : null}
       </Panel>
 
       <Panel title="TDS and GST" icon={ReceiptText} action={<Btn tone="primary" onClick={() => setDialog({ kind: "ledger", ledgerKind: "TAX", defaults: { side: "TENANT" } })}><Plus size={14} /> Record</Btn>}>
@@ -534,6 +590,16 @@ const CostsTab = ({ office, ledger, taxSummary, canManage, canDownload, setDialo
           { key: "net", label: "Net cash", right: true, render: (r) => <b>{money(r.net)}</b> },
           { key: "rec", label: "Records", right: true, render: (r) => <span>{r.records}{r.pendingRecords ? <div className="text-[11px]" style={{ color: "var(--g-warn)" }}>{r.pendingRecords} pending</div> : null}</span> },
         ]} />
+        <div className="mt-3 mb-1 text-[12.5px] font-semibold">TDS by quarter · tenant deducts from our rent</div>
+        <TdsQuarterTable rows={tdsQuarters} side="TENANT" />
+        <div className="mt-3 mb-1 text-[12.5px] font-semibold">TDS by quarter · we deduct from the landlord's rent</div>
+        <TdsQuarterTable rows={tdsQuarters} side="OWNER" />
+        <p className="mt-1 text-[11.5px]" style={FNT}>Record the Form 16A / challan with + Record (Tax: TDS, the side, the FY and the quarter — or the month, for the challan of TDS we deduct from the landlord); its status then shows here.</p>
+        <div className="mt-3 mb-1 text-[12.5px] font-semibold">GST by month · collected from tenant</div>
+        <GstMonthTable rows={gstMonths} side="TENANT" />
+        <div className="mt-3 mb-1 text-[12.5px] font-semibold">GST by month · paid to landlord</div>
+        <GstMonthTable rows={gstMonths} side="OWNER" />
+        <p className="mt-1 text-[11.5px]" style={FNT}>GST is a tax liability / input credit, not income or cost — it is kept out of revenue, expenses and contribution. Rates come from each agreement, as confirmed by the accountant.</p>
         <div className="mt-3"><Table rows={taxes} empty="No TDS certificate, challan or GST record yet" columns={[
           { key: "t", label: "Record", render: (r) => <span><b>{r.taxType}</b> · {r.side === "OWNER" ? "landlord side" : "tenant side"}<div className="text-[11px]" style={FNT}>{[r.financialYear, r.period, r.reference].filter(Boolean).join(" · ")}</div></span> },
           { key: "b", label: "Taxable", right: true, render: (r) => money(r.baseAmount) },
@@ -554,7 +620,12 @@ const CostsTab = ({ office, ledger, taxSummary, canManage, canDownload, setDialo
  */
 export const PeriodPicker = ({ value, onChange }) => (
   <div className="flex flex-wrap items-end gap-2">
-    <div className="min-w-[170px]"><Select label="Period" value={value.period} onChange={(e) => onChange({ ...value, period: e.target.value })} options={[{ value: "MONTH", label: "This month" }, { value: "LAST_MONTH", label: "Last month" }, { value: "QUARTER", label: "This quarter" }, { value: "FY", label: "Financial year" }, { value: "CUSTOM", label: "Custom dates" }, { value: "ALL", label: "All time" }]} /></div>
+    <div className="min-w-[170px]"><Select label="Period" value={value.period} onChange={(e) => onChange({ ...value, period: e.target.value })} options={[{ value: "MONTH", label: "Month" }, { value: "LAST_MONTH", label: "Last month" }, { value: "QUARTER", label: "Quarter" }, { value: "FY", label: "Financial year" }, { value: "CUSTOM", label: "Custom dates" }, { value: "ALL", label: "All time" }]} /></div>
+    {value.period === "MONTH" ? <Input type="month" label="Month" value={value.month || new Date().toISOString().slice(0, 7)} onChange={(e) => onChange({ ...value, month: e.target.value })} /> : null}
+    {value.period === "QUARTER" ? <>
+      <div className="min-w-[130px]"><Select label="Financial year" value={value.financialYear || currentFinancialYear()} onChange={(e) => onChange({ ...value, financialYear: e.target.value, quarter: value.quarter || "Q1" })} options={financialYears().map((y) => ({ value: y, label: `FY ${y}` }))} /></div>
+      <div className="min-w-[140px]"><Select label="Quarter" value={value.quarter || ""} onChange={(e) => onChange({ ...value, quarter: e.target.value })} options={[{ value: "", label: "Current quarter" }, { value: "Q1", label: "Q1 (Apr–Jun)" }, { value: "Q2", label: "Q2 (Jul–Sep)" }, { value: "Q3", label: "Q3 (Oct–Dec)" }, { value: "Q4", label: "Q4 (Jan–Mar)" }]} /></div>
+    </> : null}
     {value.period === "FY" ? <div className="min-w-[130px]"><Select label="Financial year" value={value.financialYear} onChange={(e) => onChange({ ...value, financialYear: e.target.value })} options={financialYears().map((y) => ({ value: y, label: `FY ${y}` }))} /></div> : null}
     {value.period === "CUSTOM" ? <><Input type="date" label="From" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} /><Input type="date" label="To" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} /></> : null}
   </div>
@@ -579,7 +650,9 @@ export const StatementView = ({ st }) => {
       <L label="Cash received" value={st.cash?.received} /><L label="Cash paid to landlords" value={st.cash?.paid} /><L label="Electricity paid" value={st.cash?.electricityPaid} />
       <L label="GST collected (tenants)" value={st.tax?.gstCollected} /><L label="GST paid (landlords)" value={st.tax?.gstPaid} />
       <L label="TDS deducted by tenants" value={st.tax?.tdsByTenantsExpected} /><L label="TDS we deduct from landlords" value={st.tax?.tdsWeDeductExpected} />
-      <L label="Deposits paid to landlords" value={st.deposits?.paidToLandlord} /><L label="Deposits collected from tenants" value={st.deposits?.collectedFromTenant} />
+      <L label="Net GST payable (collected − paid)" value={(st.tax?.gstCollected || 0) - (st.tax?.gstPaid || 0)} strong />
+      <L label="Deposits paid to landlords" value={st.deposits?.paidToLandlord} /><L label="Deposits refunded by landlords" value={st.deposits?.refundedByLandlord} />
+      <L label="Deposits collected from tenants" value={st.deposits?.collectedFromTenant} /><L label="Deposits refunded to tenants" value={st.deposits?.refundedToTenant} />
       <div className="pt-1 text-[12px]" style={FNT}>Taxes and deposits are not revenue or profit.</div>
     </Panel>
   </div>;
@@ -621,9 +694,9 @@ const OfficeEdit = ({ office, meta, onClose, onSaved }) => {
       primaryLabel={step === 2 ? "Save changes" : `Next: ${steps[step + 1].label}`}
       primaryIcon={step === 2 ? "save" : "next"} busy={saving} error={error}>
       {step === 0 ? <>
-        <WizardInput label="Building name" required value={form.name || ""} onChange={set("name")} />
+        <WizardInput label="Building name" required value={form.name || ""} onChange={set("name")} hint={office.buildingId ? "Type another building's name to move this unit there. To rename the building itself, use Edit building on the Offices page." : undefined} />
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <WizardInput label="Building address" required wide value={form.address || ""} onChange={set("address")} />
+          <WizardInput label="Building address" required wide value={form.address || ""} onChange={set("address")} hint={office.buildingId ? "The building's address: changing it updates every unit in this building" : undefined} />
           <WizardSelect label="Status" value={form.operationalStatus || ""} onChange={set("operationalStatus")} options={statusOptions(meta?.operationalStatuses || [])} />
           {form.operationalStatus !== office.operationalStatus ? <WizardInput label="Status changed on" type="date" value={form.statusDate} onChange={set("statusDate")} hint="Blank = today. Holding cost uses this date." /> : null}
           <StaffSelect wizard value={form.assignedTo} onChange={(value) => setForm((current) => ({ ...current, assignedTo: value }))} />

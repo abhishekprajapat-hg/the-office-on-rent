@@ -55,6 +55,18 @@ const BuildingProfilePage = () => {
         </div>
         <ErrorLine message={error} />
 
+        {(data?.enterpriseUnits || []).length ? (
+          <Panel title={`Enterprise office units · ${data.enterpriseUnits.length}`} icon={Building}>
+            <Table rows={data.enterpriseUnits} empty="No Enterprise unit" onRow={(u) => navigate(`/enterprise/offices/${u._id}`)} columns={[
+              { key: "u", label: "Unit", render: (u) => <b>{u.unit || u.officeCode}</b> },
+              { key: "c", label: "Office", render: (u) => u.officeCode },
+              { key: "f", label: "Floor", render: (u) => u.floor || "–" },
+              { key: "a", label: "Area", render: (u) => (u.area != null ? `${u.area} ${u.areaBasis || ""}` : "–") },
+              { key: "s", label: "Status", render: (u) => titleCase(u.operationalStatus) },
+            ]} />
+          </Panel>
+        ) : null}
+
         <Panel title="Properties in this building" icon={Building}>
           <Table rows={inventory} empty="No property filed under this building yet" onRow={(i) => navigate(`/inventory/${i._id}`)} columns={[
             { key: "id", label: "Property", render: (i) => <b>{i.propertyId || i.unitNumber}</b> },

@@ -1468,6 +1468,8 @@ export const AddLeadModal = ({
   availableInventoryTypes = INVENTORY_TYPE_OPTIONS,
   showLeadStatus = false,
   canSetClosingStatus = false,
+  // Coworking executives sell seats and cabins, not listed properties - no Inventory step.
+  hideInventoryStep = false,
 }) => {
   const [customNumberFields, setCustomNumberFields] = React.useState({});
   const [isManualBudgetRange, setIsManualBudgetRange] = React.useState(false);
@@ -1768,7 +1770,12 @@ export const AddLeadModal = ({
     return okLat && okLng ? "" : "Enter valid site latitude and longitude";
   })();
   const issueOfStep = (i) => (i === 0 ? contactIssue : i === 1 ? locationIssue : "");
-  const lastStep = LEAD_WIZARD_STEPS.length - 1;
+  const wizardSteps = hideInventoryStep
+    ? LEAD_WIZARD_STEPS.filter((s) => s.key !== "inventory")
+    : LEAD_WIZARD_STEPS;
+  const stepKey = wizardSteps[wizardStep]?.key;
+  const stepIndexOf = (key) => wizardSteps.findIndex((s) => s.key === key);
+  const lastStep = wizardSteps.length - 1;
 
   const goToStep = (i) => {
     setWizardDir(i >= wizardStep ? 1 : -1);
@@ -1837,7 +1844,7 @@ export const AddLeadModal = ({
     <FormWizard
       icon={UserPlus}
       title={title}
-      steps={LEAD_WIZARD_STEPS}
+      steps={wizardSteps}
       step={wizardStep}
       dir={wizardDir}
       stepState={stepState}
@@ -1846,7 +1853,7 @@ export const AddLeadModal = ({
       onClose={onClose}
       onBack={() => goToStep(Math.max(0, wizardStep - 1))}
       onNext={wizardNext}
-      onSkip={wizardStep >= 1 && wizardStep <= 3 ? () => goToStep(wizardStep + 1) : undefined}
+      onSkip={wizardStep >= 1 && wizardStep < lastStep ? () => goToStep(wizardStep + 1) : undefined}
       primaryLabel={wizardStep === lastStep ? (savingLead ? savingLabel : saveLabel) : "Continue"}
       primaryIcon={wizardStep === lastStep ? "save" : "next"}
       busy={savingLead}
@@ -2055,7 +2062,7 @@ export const AddLeadModal = ({
         </>
       )}
 
-      {wizardStep === 3 && (
+      {stepKey === "inventory" && (
         <>
           <div className="flex items-center gap-2">
             <FormInput icon={Search} type="search" className="flex-1" value={inventorySearchText} onChange={(event) => setInventorySearchText(event.target.value)} placeholder="Search by name, project, unit or location" />
@@ -2108,7 +2115,7 @@ export const AddLeadModal = ({
         </>
       )}
 
-      {wizardStep === 4 && (
+      {stepKey === "review" && (
         <>
           <div className="flex items-center gap-3 rounded-2xl px-4 py-3.5" style={{ background: "var(--g-bs)" }}>
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[15px] font-semibold text-white" style={{ background: "var(--g-bfill, var(--g-b))" }}>
@@ -2159,11 +2166,13 @@ export const AddLeadModal = ({
               ...(isPlotRequirement ? [["Project interested", formData.projectInterested]] : []),
             ]}
           />
-          <ReviewGroup
-            title="Linked inventory"
-            onEdit={() => goToStep(3)}
-            rows={[["Properties", linkedInventoryNames.length ? linkedInventoryNames.slice(0, 3).join(", ") + (linkedInventoryNames.length > 3 ? ` +${linkedInventoryNames.length - 3}` : "") : ""]]}
-          />
+          {hideInventoryStep ? null : (
+            <ReviewGroup
+              title="Linked inventory"
+              onEdit={() => goToStep(stepIndexOf("inventory"))}
+              rows={[["Properties", linkedInventoryNames.length ? linkedInventoryNames.slice(0, 3).join(", ") + (linkedInventoryNames.length > 3 ? ` +${linkedInventoryNames.length - 3}` : "") : ""]]}
+            />
+          )}
         </>
       )}
     </FormWizard>

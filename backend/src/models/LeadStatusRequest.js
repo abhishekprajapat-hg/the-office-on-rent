@@ -43,6 +43,7 @@ const leadStatusRequestSchema = new mongoose.Schema(
         "REQUESTED",
         "CLOSED",
         "LOST",
+        "REQUIREMENT_FULFILLED",
       ],
       required: true,
     },

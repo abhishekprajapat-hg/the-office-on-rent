@@ -1,6 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { AppState } from "react-native";
-import { FAST_MS, SLOW_MS, isServerDownStatus, resetSecondsFrom, type ConnectionState } from "../lib/connection";
+import { FAST_MS, SLOW_MS, isPushSetupError, isServerDownStatus, resetSecondsFrom, type ConnectionState } from "../lib/connection";
 import { session } from "./session";
 
 const DEFAULT_API_BASE_URL = "https://crm.theofficeonrent.com/api";
@@ -152,7 +152,14 @@ api.interceptors.response.use(
       const headers = error.response.headers as Record<string, unknown>;
       busyUntil = Date.now() + resetSecondsFrom(headers?.ratelimit, headers?.["retry-after"]) * 1000;
     }
-    if (error.response) setConnection({ online: true, serverDown: isServerDownStatus(error.response.status) });
+    if (error.response) {
+      const setupError = isPushSetupError(
+        error.response.status,
+        config.url,
+        (error.response.data as { message?: unknown } | undefined)?.message,
+      );
+      setConnection({ online: true, serverDown: isServerDownStatus(error.response.status) && !setupError });
+    }
     else if (error.code === "ECONNABORTED") setConnection({ slow: true });
     else if (config._netRetry) setOnline(false);
 

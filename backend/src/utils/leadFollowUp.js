@@ -6,7 +6,7 @@ const normalize = (value) => String(value || "").trim().toUpperCase();
  * ever hold live leads. CLOSED has one exception: a deal closed on part payment
  * keeps its follow-up until the rest of the money is collected.
  */
-const NO_FOLLOW_UP_STATUSES = Object.freeze(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION"]);
+const NO_FOLLOW_UP_STATUSES = Object.freeze(["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION", "REQUIREMENT_FULFILLED"]);
 
 const hasUnpaidPartialPayment = (lead) =>
   normalize(lead?.dealPayment?.paymentType) === "PARTIAL"

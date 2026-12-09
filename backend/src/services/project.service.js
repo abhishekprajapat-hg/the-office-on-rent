@@ -366,11 +366,8 @@ const sanitizeProjectPayload = ({ payload, mode, currentTotalPlots, currentProje
       return;
     }
     if (field === "totalLandArea") {
-      const cleanValue = sanitizeString(value);
-      if (!cleanValue) {
-        throw createHttpError(400, "totalLandArea must be a non-empty string");
-      }
-      safePayload[field] = cleanValue;
+      // Optional: a project can be saved before its land area is known.
+      safePayload[field] = sanitizeString(value);
       return;
     }
     if (["totalPlots", "startingRate", "currentRate", "plotsAvailable", "plotSizeMin", "plotSizeMax"].includes(field)) {

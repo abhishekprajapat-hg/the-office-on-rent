@@ -27,7 +27,7 @@ const GROUPS: { title: string; statuses: string[] }[] = [
   { title: "Warm", statuses: ["QUALIFIED_LEAD", "INTERESTED", "REQUESTED"] },
   { title: "Visit", statuses: ["SITE_VISIT_SCHEDULED", "SITE_VISIT"] },
   { title: "Not responding", statuses: ["NPC_1", "NPC_2", "NPC_3", "MISSING_IN_ACTION", "SITE_VISIT_OVERDUE"] },
-  { title: "Outcome", statuses: ["CLOSED", "LOST", "INVALID", "OWNER", "BROKER"] },
+  { title: "Outcome", statuses: ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED", "OWNER", "BROKER"] },
 ];
 
 const DEAL_STATUSES = ["CLOSED", "REQUESTED"];

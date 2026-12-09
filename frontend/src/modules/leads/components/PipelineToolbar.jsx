@@ -6,7 +6,7 @@ import { QUICK_FILTER_KEYS } from "./leadFilterConstants";
 import "./PipelineMobile.css";
 
 const titleCase = (value) => String(value || "").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
-const statuses = ["NEW", "CONTACTED", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_3", "QUALIFIED_LEAD", "INTERESTED", "SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE", "MISSING_IN_ACTION", "NPC_1", "NPC_2", "NPC_3", "INVALID", "OWNER", "BROKER", "REQUESTED", "CLOSED", "LOST"];
+const statuses = ["NEW", "CONTACTED", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_3", "QUALIFIED_LEAD", "INTERESTED", "SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE", "MISSING_IN_ACTION", "NPC_1", "NPC_2", "NPC_3", "INVALID", "OWNER", "BROKER", "REQUESTED", "CLOSED", "LOST", "REQUIREMENT_FULFILLED"];
 const Dropdown = ({ open, children, className = "" }) => open ? <div className={cn("absolute left-0 top-full z-40 mt-2 max-h-72 min-w-44 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-800", className)}>{children}</div> : null;
 
 const PipelineToolbar = ({

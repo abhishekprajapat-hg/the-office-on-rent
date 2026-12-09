@@ -38,6 +38,11 @@ const enterpriseLedgerEntrySchema = new mongoose.Schema(
     billingMonth: { type: Date, default: null },
     provider: { type: String, trim: true, maxlength: 200, default: "" },
     portalAmount: { type: Number, min: 0, default: null },
+    // What the board's portal shows for this IVRS / consumer number (5.3), typed in at the check.
+    portalOutstanding: { type: Number, min: 0, default: null },
+    portalBillingPeriod: { type: String, trim: true, maxlength: 60, default: "" },
+    portalDueDate: { type: Date, default: null },
+    portalConsumerName: { type: String, trim: true, maxlength: 200, default: "" },
     portalCheckedAt: { type: Date, default: null },
     portalCheckedByName: { type: String, default: "" },
     // Tax records (6.2, 7): TDS / GST, the financial year and quarter or month, and where it stands.
