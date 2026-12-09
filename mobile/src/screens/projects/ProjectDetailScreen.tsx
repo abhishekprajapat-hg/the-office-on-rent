@@ -7,12 +7,13 @@ import { canManagePage } from "../../api/access";
 import { useAuth, useUser } from "../../auth/AuthProvider";
 import { dialable } from "../../lib/format";
 import { formatPrice } from "../../lib/money";
+import { monthlyRent, projectRentRates, rentAreaOf } from "../../lib/projectRent";
 import { isManagement } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
 import type { RootStackParamList } from "../../navigation/types";
 import { useTheme } from "../../theme/ThemeProvider";
 import type { Tone } from "../../theme/tokens";
-import { Badge, Body, Button, Card, ErrorState, FactRow, GroupLabel, IconTile, InlineError, ListCard, ListRow, Loading, MiniStat, ProgressBar, Text } from "../../ui";
+import { Badge, Body, Button, Card, ErrorState, FactRow, Field, GroupLabel, IconTile, InlineError, ListCard, ListRow, Loading, MiniStat, ProgressBar, Text } from "../../ui";
 import { PROJECT_STATUS_TONE } from "./ProjectsScreen";
 
 const UNIT_TONE: Record<string, Tone> = { AVAILABLE: "success", BOOKED: "warning", SOLD: "neutral", LEASED: "primary", RESERVED: "violet" };
@@ -29,6 +30,7 @@ export const ProjectDetailScreen = () => {
   const [confirm, setConfirm] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [rentArea, setRentArea] = useState("1000");
 
   if (loading) return <Loading />;
   if (error || !project) return <ErrorState message={error || "Project not found."} onRetry={refresh} />;
@@ -42,6 +44,12 @@ export const ProjectDetailScreen = () => {
   const allUnits = groups.flatMap((group) => group.units);
   const countOf = (status: string) => allUnits.filter((unit) => String(unit.status).toUpperCase() === status).length;
   const rate = (value?: number | null) => (value ? formatPrice(value) : "—");
+  // Change request 3: furnished / bare shell rent, area x rate per month.
+  const rents = project.projectCategory === "COMMERCIAL" ? projectRentRates(project) : [];
+  const unitRentLine = (unit: ProjectUnit) => {
+    const area = rentAreaOf(unit);
+    return area && rents.length ? rents.map((row) => `${row.label} ${formatPrice(monthlyRent(area.area, row.rate)!)}/mo`).join(" · ") : "";
+  };
 
   const remove = async () => {
     if (!confirm) return setConfirm(true);
@@ -103,6 +111,7 @@ export const ProjectDetailScreen = () => {
       <Card style={styles.facts}>
         <FactRow label="Starting rate" value={rate(project.startingRate)} />
         <FactRow label="Current rate" value={rate(project.currentRate)} />
+        {rents.map((row) => <FactRow key={row.key} label={`${row.label} rent`} value={`${formatPrice(row.rate)} / sq ft / month`} />)}
         {/* Free text on the server ("₹200/sq ft", "As applicable"); a bare number reads as a price. */}
         {project.plc ? <FactRow label="PLC" value={typeof project.plc === "number" || /^\d+(\.\d+)?$/.test(project.plc) ? rate(Number(project.plc)) : project.plc} /> : null}
         {project.plcWideRoad ? <FactRow label="Wide Road PLC" value={project.plcWideRoad} /> : null}
@@ -120,6 +129,19 @@ export const ProjectDetailScreen = () => {
           <FactRow label="Other charges" value={typeof project.otherCharges === "number" || /^\d+(\.\d+)?$/.test(project.otherCharges) ? rate(Number(project.otherCharges)) : project.otherCharges} />
         ) : null}
       </Card>
+
+      {rents.length ? (
+        <>
+          <GroupLabel>Rent estimate</GroupLabel>
+          <Card style={styles.rentCard}>
+            <Field label="Office area (sq ft)" value={rentArea} onChangeText={(value) => setRentArea(value.replace(/[^\d]/g, ""))} keyboardType="number-pad" compact />
+            {rents.map((row) => (
+              <FactRow key={row.key} label={`${row.label} · ${formatPrice(row.rate)}/sq ft`} value={monthlyRent(rentArea, row.rate) ? `${formatPrice(monthlyRent(rentArea, row.rate)!)} / month` : "—"} />
+            ))}
+            <Text variant="small" color="muted">Indicative: area × monthly rate. Maintenance, GST, deposit and escalation are extra.</Text>
+          </Card>
+        </>
+      ) : null}
 
       <GroupLabel>Project</GroupLabel>
       <Card style={styles.facts}>
@@ -175,6 +197,7 @@ export const ProjectDetailScreen = () => {
                         unit.carpetArea ? `${unit.carpetArea} sq ft` : "",
                         unit.facing ? humanize(unit.facing) : "",
                         unit.currentRate ? formatPrice(unit.currentRate) : "",
+                        unitRentLine(unit),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -259,6 +282,7 @@ const styles = StyleSheet.create({
   occHead: { flexDirection: "row", justifyContent: "space-between" },
   stats: { flexDirection: "row", gap: 6 },
   facts: { paddingVertical: 4 },
+  rentCard: { gap: 8 },
   group: { gap: 8 },
   unit: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
   unitTitle: { fontSize: 13 },

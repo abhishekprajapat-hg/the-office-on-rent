@@ -6,6 +6,7 @@ import { UNIT_SPECS, newUnit, unitDraftFrom, unitPayload, unitSummary, unitsErro
 import { UnitSheet } from "./UnitSheet";
 import { createProject, getProject, humanize, updateProject, type Project, type ProjectPayload } from "../../api/projects";
 import { formatPrice, parseAmount } from "../../lib/money";
+import { monthlyRent } from "../../lib/projectRent";
 import {
   BHK_TYPES,
   COMMERCIAL_AMENITIES,
@@ -41,6 +42,8 @@ const EMPTY = {
   status: "",
   startingRate: "",
   currentRate: "",
+  rentRateFurnished: "",
+  rentRateBareShell: "",
   housingCategory: "",
   totalPlots: "",
   plotsAvailable: "",
@@ -90,6 +93,8 @@ const fromProject = (p: Project): Form => ({
   status: p.status || "",
   startingRate: str(p.startingRate),
   currentRate: str(p.currentRate),
+  rentRateFurnished: str(p.rentRateFurnished),
+  rentRateBareShell: str(p.rentRateBareShell),
   housingCategory: p.housingCategory || "",
   totalPlots: str(p.totalPlots),
   plotsAvailable: str(p.plotsAvailable),
@@ -189,6 +194,9 @@ export const ProjectFormScreen = ({ route, navigation }: RootScreenProps<"Projec
   const plots = residential && Boolean(form.projectType) && !building;
   const startingRate = parseAmount(form.startingRate);
   const currentRate = parseAmount(form.currentRate);
+  const rentFurnished = parseAmount(form.rentRateFurnished);
+  const rentBareShell = parseAmount(form.rentRateBareShell);
+  const rentHint = (rate: number | null) => (rate ? `1,000 sq ft → ${formatPrice(monthlyRent(1000, rate)!)}/month` : undefined);
   const amenityChoices = residential ? RESIDENTIAL_AMENITIES : COMMERCIAL_AMENITIES;
 
   const save = async () => {
@@ -203,6 +211,8 @@ export const ProjectFormScreen = ({ route, navigation }: RootScreenProps<"Projec
       status: form.status,
       startingRate: startingRate!,
       currentRate: currentRate!,
+      // Commercial only, like web; left out of residential saves entirely.
+      ...(!residential ? { rentRateFurnished: rentFurnished, rentRateBareShell: rentBareShell } : {}),
       housingCategory: residential ? form.housingCategory : "",
       plc: form.plc.trim(),
       plcWideRoad: form.plcWideRoad.trim(),
@@ -314,6 +324,12 @@ export const ProjectFormScreen = ({ route, navigation }: RootScreenProps<"Projec
         <Field label="Starting rate" value={form.startingRate} onChangeText={set("startingRate")} suffix="₹" hint={startingRate ? formatPrice(startingRate) : undefined} />
         <Field label="Current rate" value={form.currentRate} onChangeText={set("currentRate")} suffix="₹" hint={currentRate ? formatPrice(currentRate) : undefined} />
       </Pair>
+      {!residential ? (
+        <Pair>
+          <Field label="Furnished rent / sq ft / mo" value={form.rentRateFurnished} onChangeText={set("rentRateFurnished")} keyboardType="decimal-pad" suffix="₹" placeholder="Optional" hint={rentHint(rentFurnished)} />
+          <Field label="Bare shell rent / sq ft / mo" value={form.rentRateBareShell} onChangeText={set("rentRateBareShell")} keyboardType="decimal-pad" suffix="₹" placeholder="Optional" hint={rentHint(rentBareShell)} />
+        </Pair>
+      ) : null}
       <Field label="PLC (optional)" value={form.plc} onChangeText={set("plc")} maxLength={60} />
       <Field label="Wide Road PLC (optional)" value={form.plcWideRoad} onChangeText={set("plcWideRoad")} maxLength={60} placeholder="e.g. 5% or ₹50,000" />
       <Field label="Garden Facing PLC (optional)" value={form.plcGardenFacing} onChangeText={set("plcGardenFacing")} maxLength={60} placeholder="e.g. 5% or ₹50,000" />

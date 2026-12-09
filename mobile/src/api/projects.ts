@@ -52,6 +52,9 @@ export type Project = {
   showrooms?: ProjectUnit[];
   startingRate?: number | null;
   currentRate?: number | null;
+  // Commercial only: monthly rent per sq ft (change request 3).
+  rentRateFurnished?: number | null;
+  rentRateBareShell?: number | null;
   plc?: number | string | null;
   plcWideRoad?: string | null;
   plcGardenFacing?: string | null;
@@ -129,6 +132,8 @@ export type ProjectPayload = {
   status: string;
   startingRate: number;
   currentRate: number;
+  rentRateFurnished?: number | null;
+  rentRateBareShell?: number | null;
   housingCategory?: string;
   totalPlots?: number | null;
   plotsAvailable?: number | null;

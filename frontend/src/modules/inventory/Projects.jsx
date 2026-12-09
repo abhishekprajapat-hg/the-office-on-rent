@@ -41,6 +41,7 @@ import {
 import { deleteOutcomeMessage, isDeleteApprovalPending } from "../../services/deleteRequestService";
 import { uploadFile } from "../../services/uploadService";
 import { getProjectDetailsCatalogue, getProjectKnowledge, updateProjectDetails } from "../../services/projectService";
+import { monthlyRent, projectRentRates } from "./projectRent";
 import { AmenityStatusEditor, ApprovalStatusSelect, ContactsEditor, DocumentUploader, FieldGrid } from "./ProjectKnowledgeFields";
 import { emptyKnowledgeDraft, humanizeKey, knowledgePatchFromDraft } from "./projectKnowledgeFormat";
 import {
@@ -444,7 +445,7 @@ const buildProjectPayload = (formData) => {
     plcCorner: (formData.plcCorner || "").trim(),
     plcGardenCorner: (formData.plcGardenCorner || "").trim(),
     group: formData.group.trim(),
-    startingRate: Number(formData.startingRate),
+    startingRate: numOrNull(formData.startingRate),
     currentRate: Number(formData.currentRate),
     otherCharges: formData.otherCharges.trim(),
     developmentCharges: (formData.developmentCharges || "").trim(),
@@ -518,7 +519,7 @@ const buildProjectPayload = (formData) => {
 
   if (isCommercial) {
     payload.totalFloors = Number(formData.totalFloors);
-    payload.officesPerFloor = Number(formData.officesPerFloor);
+    payload.officesPerFloor = numOrNull(formData.officesPerFloor);
     payload.totalOffices = numOrZero(formData.totalOffices);
     payload.totalShops = numOrZero(formData.totalShops);
     payload.totalShowrooms = numOrZero(formData.totalShowrooms);
@@ -583,7 +584,6 @@ const validateForm = (formData) => {
   if (!formData.projectCategory) return "Project Category is required";
   if (!isCommercial && !isCoworkingCategory(formData.projectCategory) && !formData.projectType) return "Project Type is required";
   if (!formData.projectName.trim()) return "Project Name is required";
-  if (!formData.totalLandArea.trim()) return "Total Land Area is required";
 
   if (isPlotBased) {
     if (formData.totalPlots === "" || Number(formData.totalPlots) < 0) {
@@ -641,8 +641,9 @@ const validateForm = (formData) => {
     if (formData.totalFloors === "" || Number(formData.totalFloors) <= 0) {
       return "Total Floors must be greater than 0";
     }
-    if (formData.officesPerFloor === "" || Number(formData.officesPerFloor) <= 0) {
-      return "Offices Per Floor must be greater than 0";
+    // Optional - towers aren't always uniform - but if typed it must make sense.
+    if (formData.officesPerFloor !== "" && Number(formData.officesPerFloor) < 0) {
+      return "Offices Per Floor cannot be negative";
     }
 
     const unitGroups = [
@@ -674,13 +675,14 @@ const validateForm = (formData) => {
     }
   }
 
-  if (formData.startingRate === "" || Number(formData.startingRate) < 0) {
-    return "Starting Rate is required and cannot be negative";
+  // Starting rate is optional; checked only when typed.
+  if (formData.startingRate !== "" && Number(formData.startingRate) < 0) {
+    return "Starting Rate cannot be negative";
   }
   if (formData.currentRate === "" || Number(formData.currentRate) < 0) {
     return "Current Rate is required and cannot be negative";
   }
-  if (Number(formData.currentRate) < Number(formData.startingRate)) {
+  if (formData.startingRate !== "" && Number(formData.currentRate) < Number(formData.startingRate)) {
     return "Current Rate cannot be less than Starting Rate";
   }
   if (!formData.status) return "Status is required";
@@ -1611,7 +1613,7 @@ const ProjectsPage = () => {
                     />
                   </div>
                   <div>
-                    <label className={FIELD_TITLE_CLASS}>{isCoworkingForm ? "Total Area *" : "Total Land Area *"}</label>
+                    <label className={FIELD_TITLE_CLASS}>{isCoworkingForm ? "Total Area" : "Total Land Area"}</label>
                     <input
                       type="text"
                       value={formData.totalLandArea}
@@ -1634,7 +1636,7 @@ const ProjectsPage = () => {
                         />
                       </div>
                       <div>
-                        <label className={FIELD_TITLE_CLASS}>Offices Per Floor *</label>
+                        <label className={FIELD_TITLE_CLASS}>Offices Per Floor</label>
                         <input
                           type="number"
                           min="0"
@@ -1991,7 +1993,7 @@ const ProjectsPage = () => {
 
               {wizardStep === 1 && (<>
                 <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-                  <FormField label={isCoworkingForm ? "Starting price" : "Starting rate"} required error={/^Starting/.test(rateIssue) ? rateIssue : ""}>
+                  <FormField label={isCoworkingForm ? "Starting price" : "Starting rate"} error={/^Starting/.test(rateIssue) ? rateIssue : ""}>
                     <FormInput big prefix="₹" suffix={isCoworkingForm ? "/ seat / mo" : "/ sq ft"} type="number" min="0" inputMode="decimal" placeholder="4,500" value={formData.startingRate} error={/^Starting/.test(rateIssue)} onChange={(e) => setFormData((prev) => ({ ...prev, startingRate: e.target.value }))} />
                   </FormField>
                   <FormField label={isCoworkingForm ? "Current price" : "Current rate"} required error={/^Current/.test(rateIssue) ? rateIssue : ""}>
@@ -2014,6 +2016,18 @@ const ProjectsPage = () => {
                     <FormField label="Furnished rent" hint="Monthly rent for a furnished office">
                       <FormInput prefix="₹" suffix="/ sq ft / mo" type="number" min="0" inputMode="decimal" placeholder="95" value={formData.rentRateFurnished} onChange={(e) => setFormData((prev) => ({ ...prev, rentRateFurnished: e.target.value }))} />
                     </FormField>
+                    {/* Change request 3: what the rates mean in rupees a month. */}
+                    {projectRentRates(formData).length ? (
+                      <p className="text-[12px] text-slate-500 [grid-column:1/-1]">
+                        For a 1,000 sq ft office:{" "}
+                        {projectRentRates(formData).map((row, index) => (
+                          <span key={row.key}>
+                            {index ? " · " : ""}{row.label.toLowerCase()} <span className="font-semibold text-slate-700">₹{monthlyRent(1000, row.rate).toLocaleString("en-IN")}/month</span>
+                          </span>
+                        ))}
+                        . The project page and each office work this out from the office's own area.
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
                 {isCoworkingForm && coworkingFields.length ? (

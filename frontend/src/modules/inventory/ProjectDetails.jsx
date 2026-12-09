@@ -15,6 +15,7 @@ import ToastNotice from "../../components/ui/ToastNotice";
 import FittedImage from "../../components/ui/FittedImage";
 import ProjectKnowledgePanel from "./ProjectKnowledgePanel";
 import { BROCHURE_SECTIONS, downloadProjectPdf } from "./projectPdf";
+import { monthlyRent, projectRentRates, unitRents } from "./projectRent";
 
 // The sections last chosen for the brochure, per browser (a convenience only).
 const BROCHURE_PREF_KEY = "toor.brochureSections";
@@ -318,6 +319,8 @@ const ProjectDetailsPage = () => {
       area: unit.carpetArea ?? unit.builtUpArea ?? unit.superBuiltUpArea ?? null,
       rate: unit.currentRate ?? unit.startingRate ?? null,
       status: unit.status || "AVAILABLE",
+      // Change request 3: indicative monthly rent at the project's furnished / bare shell rates.
+      rents: unitRents(project, unit),
     }));
     return [
       ...take(project.offices, "Office", "officeCode"),
@@ -754,6 +757,30 @@ const ProjectDetailsPage = () => {
 
         {tab === "pricing" ? (
           <div className="flex flex-wrap items-start gap-4">
+            {commercial && projectRentRates(project).length ? (
+              <Panel className="min-w-0 flex-[1_1_300px]" title="Rent estimate" aside="per month">
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px]" style={MUT}>Office area</span>
+                  <span className="flex items-center gap-1.5">
+                    <input type="number" min="1" inputMode="numeric" value={area || ""} aria-label="Office area in sq ft"
+                      onChange={(event) => setArea(Math.max(0, Number(event.target.value) || 0))}
+                      className="h-8 w-24 rounded-lg px-2 text-right text-[13px] font-semibold tabular-nums" style={field} />
+                    <span className="text-[12.5px]" style={MUT}>sq ft</span>
+                  </span>
+                </label>
+                <input type="range" min="200" max="10000" step="100" value={Math.min(10000, Math.max(200, area || 0))} onChange={(event) => setArea(Number(event.target.value))} style={{ accentColor: "var(--g-b)" }} aria-label="Office area slider" />
+                {projectRentRates(project).map((row) => (
+                  <div key={row.key} className="flex items-baseline justify-between gap-2.5 pt-2" style={{ borderTop: "1px solid var(--g-div)" }}>
+                    <span className="flex flex-col">
+                      <span className="text-[13.5px] font-semibold">{row.label}</span>
+                      <span className="text-[11.5px] tabular-nums" style={FNT}>{(area || 0).toLocaleString("en-IN")} sq ft × {money(row.rate)} / sq ft</span>
+                    </span>
+                    <span className="text-[20px] font-semibold tabular-nums" style={{ color: "var(--g-b)" }}>{money(monthlyRent(area, row.rate)) || "—"}</span>
+                  </div>
+                ))}
+                <span className="text-[11.5px]" style={FNT}>Indicative: area × monthly rate only. Maintenance, GST, deposit and escalation are extra.</span>
+              </Panel>
+            ) : null}
             {currentRate ? (
               <Panel className="min-w-0 flex-[1_1_300px]" title="Price estimate">
                 <div className="flex flex-col gap-1.5">
@@ -885,6 +912,17 @@ const ProjectDetailsPage = () => {
                           </div>
                         ))}
                     </div>
+                    {unit.rents.length ? (
+                      <div className="flex flex-col gap-0.5 rounded-xl px-2.5 py-1.5" style={{ background: "var(--g-glassHi)" }}
+                        title={`Indicative: ${Number(unit.rents[0].area).toLocaleString("en-IN")} sq ft (${unit.rents[0].basis}) × rate per sq ft`}>
+                        {unit.rents.map((row) => (
+                          <span key={row.key} className="flex justify-between gap-2 text-[12px]">
+                            <span style={MUT}>{row.label} rent</span>
+                            <span className="font-semibold tabular-nums">{money(row.rent)}<span className="font-normal" style={FNT}> /mo</span></span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                     <span className="text-[11px]" style={FNT}>{unit.kind}</span>
                   </div>
                 ))}
