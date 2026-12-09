@@ -26,7 +26,7 @@ export const MoreScreen = () => {
   const { access, refreshAccess } = useAuth();
   const navigation = useNavigation();
   const { colors, reduceMotion } = useTheme();
-  const [open, setOpen] = useState<string[]>(["SALES", "WORK", "PERFORMANCE"]);
+  const [open, setOpen] = useState<string[]>(["WORK", "SALES", "PERFORMANCE"]);
 
   useEffect(() => {
     AsyncStorage.getItem(OPEN_KEY)
@@ -57,12 +57,22 @@ export const MoreScreen = () => {
   const partner = role === "CHANNEL_PARTNER";
   /*
    * Same headings and order as the web sidebar (workbenchNavigation SIDEBAR_GROUPS,
-   * navigation change request 9 Dec 2026): Sales, Work, Performance, All
+   * navigation change request 9 Dec 2026, Work moved first): Work, Sales, Performance, All
    * Databases, Finance, then Enterprise Offices, Coworking and Admin. Home is the
    * first tab. Each page appears once; the general Database joins All Databases
    * when that module reaches the app.
    */
   const groups: Group[] = [
+    {
+      key: "WORK",
+      label: "Work",
+      items: pick([
+        allowed("tasks") && !partner && { icon: "checkbox-outline", label: "Tasks", onPress: () => goTab("Tasks") },
+        allowed("calendar") && { icon: "calendar-outline", label: "Calendar", onPress: go("Schedule") },
+        allowed("attendance") && { icon: "finger-print-outline", label: "Attendance", onPress: canMarkAttendance(role) ? () => goTab("Attendance") : go("TeamAttendance") },
+        allowed("salary") && { icon: "wallet-outline", label: "Salary", onPress: role === "ADMIN" ? go("TeamSalary") : go("Salary") },
+      ]),
+    },
     {
       key: "SALES",
       label: "Sales",
@@ -72,16 +82,6 @@ export const MoreScreen = () => {
         allowed("inventory") && { icon: "business-outline", label: "Inventory", onPress: go("Inventory") },
         allowed("projects") && { icon: "layers-outline", label: "Projects", onPress: go("Projects") },
         allowed("field_ops") && (management || role === "FIELD_EXECUTIVE") && { icon: "map-outline", label: "Field Ops", onPress: go("FieldOps") },
-      ]),
-    },
-    {
-      key: "WORK",
-      label: "Work",
-      items: pick([
-        allowed("tasks") && !partner && { icon: "checkbox-outline", label: "Tasks", onPress: () => goTab("Tasks") },
-        allowed("calendar") && { icon: "calendar-outline", label: "Calendar", onPress: go("Schedule") },
-        allowed("attendance") && { icon: "finger-print-outline", label: "Attendance", onPress: canMarkAttendance(role) ? () => goTab("Attendance") : go("TeamAttendance") },
-        allowed("salary") && { icon: "wallet-outline", label: "Salary", onPress: role === "ADMIN" ? go("TeamSalary") : go("Salary") },
       ]),
     },
     {

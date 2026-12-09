@@ -44,8 +44,8 @@ const COWORKING_ROLES = ["ADMIN", "MANAGER", "COWORKING_ADMIN"];
  * listed exactly once - moving it changed its heading, not who can see it.
  */
 export const ACTIVITY_SECTIONS = [
-  { id: "sales", label: "Sales", icon: Users, match: ["/leads", "/my-leads", "/inventory", "/projects", "/map"] },
   { id: "work", label: "Work", icon: Home, match: ["/", "/dashboard", "/tasks", "/calendar", "/attendance", "/salary", "/chat"] },
+  { id: "sales", label: "Sales", icon: Users, match: ["/leads", "/my-leads", "/inventory", "/projects", "/map"] },
   { id: "performance", label: "Performance", icon: Gauge, match: ["/performance", "/reports", "/daily-reports", "/leaderboard", "/targets"] },
   { id: "databases", label: "All Databases", icon: Contact, match: ["/inventory/owners", "/inventory/brokers", "/inventory/contacts", "/database"] },
   { id: "finance", label: "Finance", icon: PieChart, match: ["/finance"] },
@@ -55,21 +55,9 @@ export const ACTIVITY_SECTIONS = [
   { id: "settings", label: "Settings", icon: Settings, match: ["/settings", "/profile"] },
 ];
 
-export const TOP_NAV_SECTION_IDS = ["sales", "work", "performance", "databases", "finance", "enterprise", "coworking", "admin", "settings"];
+export const TOP_NAV_SECTION_IDS = ["work", "sales", "performance", "databases", "finance", "enterprise", "coworking", "admin", "settings"];
 
 export const WORKBENCH_MENU = {
-  sales: [
-    {
-      group: "Sales",
-      items: [
-        { label: "Pipeline", path: "/leads", icon: Users, page: "leads", roles: ["ADMIN", "MANAGER"], onlyForRoles: ["ADMIN", "MANAGER"] },
-        { label: "My Leads", path: "/my-leads", icon: Briefcase, page: "my_leads", pages: ["my_leads", "leads"], roles: ["EXECUTIVE", "INSIDE_EXECUTIVE", "FIELD_EXECUTIVE", "CHANNEL_PARTNER"], hiddenForRoles: ["ADMIN", "MANAGER"] },
-        { label: "Inventory", path: "/inventory", icon: Building2, page: "inventory", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
-        { label: "Projects", path: "/projects", icon: Briefcase, page: "projects", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
-        { label: "Field Ops", path: "/map", icon: Map, page: "field_ops", roles: ["ADMIN", "MANAGER", "FIELD_EXECUTIVE"] },
-      ],
-    },
-  ],
   work: [
     {
       group: "Work",
@@ -81,6 +69,18 @@ export const WORKBENCH_MENU = {
         // Pay comes out of attendance, so whoever keeps attendance has a salary.
         { label: "Salary", path: "/salary", icon: Wallet, page: "salary", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
         { label: "Team Chat", path: "/chat", icon: MessageSquare, page: "chat", roles: [...SALES_ROLES, ...PRODUCTION_ROLES] },
+      ],
+    },
+  ],
+  sales: [
+    {
+      group: "Sales",
+      items: [
+        { label: "Pipeline", path: "/leads", icon: Users, page: "leads", roles: ["ADMIN", "MANAGER"], onlyForRoles: ["ADMIN", "MANAGER"] },
+        { label: "My Leads", path: "/my-leads", icon: Briefcase, page: "my_leads", pages: ["my_leads", "leads"], roles: ["EXECUTIVE", "INSIDE_EXECUTIVE", "FIELD_EXECUTIVE", "CHANNEL_PARTNER"], hiddenForRoles: ["ADMIN", "MANAGER"] },
+        { label: "Inventory", path: "/inventory", icon: Building2, page: "inventory", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
+        { label: "Projects", path: "/projects", icon: Briefcase, page: "projects", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
+        { label: "Field Ops", path: "/map", icon: Map, page: "field_ops", roles: ["ADMIN", "MANAGER", "FIELD_EXECUTIVE"] },
       ],
     },
   ],
@@ -165,7 +165,7 @@ export const WORKBENCH_MENU = {
 };
 
 // ---------------------------------------------------------------------------
-// Sidebar model: Sales, Work, Performance, All Databases, Finance, then the
+// Sidebar model: Work, Sales, Performance, All Databases, Finance, then the
 // other business areas (Enterprise Offices, Coworking, Admin), replacing the icon-rail-plus-menu
 // split. Items are looked up out of WORKBENCH_MENU by path rather than being
 // redeclared, so every roles array, permission and partner-inventory flag is
@@ -195,16 +195,6 @@ const coworkingItems = (WORKBENCH_MENU.coworking || []).flatMap((group) => group
 
 export const SIDEBAR_GROUPS = [
   {
-    group: "SALES",
-    items: [
-      navItem("/leads", { label: "Pipeline" }),
-      navItem("/my-leads", { label: "My Leads" }),
-      navItem("/inventory", { label: "Inventory" }),
-      navItem("/projects", { label: "Projects", icon: Layers }),
-      navItem("/map", { label: "Field Ops" }),
-    ],
-  },
-  {
     group: "WORK",
     items: [
       navItem("/dashboard", { label: "Home", icon: Home }),
@@ -214,6 +204,16 @@ export const SIDEBAR_GROUPS = [
       navItem("/salary", { label: "Salary" }),
       // Chat opens from the header; listed here so the phone tab bar knows who may use it.
       navItem("/chat", { label: "Chat" }),
+    ],
+  },
+  {
+    group: "SALES",
+    items: [
+      navItem("/leads", { label: "Pipeline" }),
+      navItem("/my-leads", { label: "My Leads" }),
+      navItem("/inventory", { label: "Inventory" }),
+      navItem("/projects", { label: "Projects", icon: Layers }),
+      navItem("/map", { label: "Field Ops" }),
     ],
   },
   {

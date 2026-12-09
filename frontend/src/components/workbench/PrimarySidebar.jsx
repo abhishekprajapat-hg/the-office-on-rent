@@ -51,7 +51,7 @@ const PrimarySidebar = ({
     return activeGroup?.group || "SALES";
   }, [groups, isItemActive]);
 
-  const [expandedGroupNames, setExpandedGroupNames] = useState(["SALES", "WORK", "PERFORMANCE"]);
+  const [expandedGroupNames, setExpandedGroupNames] = useState(["WORK", "SALES", "PERFORMANCE"]);
   const [previousGroup, setPreviousGroup] = useState(null);
   if (previousGroup !== activeGroupName) {
     setPreviousGroup(activeGroupName);
