@@ -204,6 +204,13 @@ const OrderSummary = ({ cabins, rent, deposit, term, startDate }) => (
   </aside>
 );
 
+/* The day an agreement starting on `startDay` ends after `months` months. */
+const agreementEndDay = (startDay, months) => {
+  const date = new Date(`${startDay || new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + (Number(months) || 12));
+  return date.toISOString().slice(0, 10);
+};
+
 const OnboardClientDialog = ({ open, cabins = [], onClose, onConfirm, initialClient = null, initialTerms = null, editMode = false }) => {
   const [step, setStep] = useState(0);
   const [stepDir, setStepDir] = useState(1);
@@ -241,6 +248,7 @@ const OnboardClientDialog = ({ open, cabins = [], onClose, onConfirm, initialCli
     depositMode: initialTerms?.depositMode === "custom" ? "custom" : "months",
     depositAmount: initialTerms?.depositAmount ?? "",
     noticePeriodDays: initialTerms?.noticePeriodDays ?? 30,
+    renewalDate: initialTerms?.renewalDate ? String(initialTerms.renewalDate).slice(0, 10) : "",
     tokenAmount: initialTerms?.tokenAmount ?? 0,
     securityCheque: initialTerms?.securityCheque || { number: "", bank: "", amount: 0, date: "", notes: "" },
     notes: initialTerms?.notes || "",
@@ -511,6 +519,18 @@ const OnboardClientDialog = ({ open, cabins = [], onClose, onConfirm, initialCli
                   value={terms.termMonths}
                   onChange={(months) => setTerms((value) => ({ ...value, termMonths: months }))}
                 />
+              </Field>
+              {/* Change request 6B: stored on the agreement, shown on the cabin and the client's record. */}
+              <Field
+                label="Agreement renewal date"
+                hint={(
+                  <button type="button" className="font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                    onClick={() => setTerms((value) => ({ ...value, renewalDate: agreementEndDay(value.startDate, value.termMonths) }))}>
+                    Use the agreement end date ({formatDate(agreementEndDay(terms.startDate, terms.termMonths))})
+                  </button>
+                )}
+              >
+                <Input type="date" value={terms.renewalDate} min={terms.startDate} onChange={setTerm("renewalDate")} />
               </Field>
 
               <Field

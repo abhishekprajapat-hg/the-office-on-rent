@@ -167,9 +167,11 @@ export const ClientDetailScreen = ({ route, navigation }: RootScreenProps<"Clien
               </Pressable>
             ))}
           </ListCard>
-          {client.earliestEnd ? (
+          {client.renewalDate || client.earliestEnd ? (
             <Text variant="small" color="muted">
-              Next renewal {formatDate(client.earliestEnd)}
+              {client.renewalDate
+                ? `Agreement renewal date ${formatDate(client.renewalDate)}`
+                : `Agreement ends ${formatDate(client.earliestEnd!)} · no renewal date set`}
             </Text>
           ) : null}
         </>

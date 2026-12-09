@@ -56,7 +56,7 @@ const ClientsPage = () => {
     })
     .filter((client) =>
       term
-        ? `${client.name} ${client.industry} ${client.contactPerson} ${client.phone} ${client.cabins
+        ? `${client.name} ${client.industry} ${client.contactPerson} ${client.phone} ${client.email || ""} ${client.gstin || ""} ${client.cabins
             .map((cabin) => cabin.label)
             .join(" ")} ${client.stays.map((stay) => stay.cabinLabel).join(" ")}`
             .toLowerCase()
@@ -72,7 +72,7 @@ const ClientsPage = () => {
   const select = (id) => setParams(id ? { client: id } : {}, { replace: true });
 
   const exportCsv = () => {
-    const header = ["Client", "Status", "Type", "Industry", "Contact", "Phone", "Cabins", "Seats", "Monthly rent", "Dues", "KYC"];
+    const header = ["Client", "Status", "Type", "Industry", "Contact", "Phone", "Cabins", "Seats", "Monthly rent", "Renewal date", "Dues", "KYC"];
     const rows = directory.map((client) => [
       client.name,
       client.kind === "active" ? (client.returning ? "Current (returning)" : "Current") : "Former",
@@ -83,6 +83,7 @@ const ClientsPage = () => {
       (client.kind === "active" ? client.cabins.map((cabin) => cabin.label) : client.stays.map((stay) => stay.cabinLabel)).join(" / "),
       client.capacity || client.stays.reduce((sum, stay) => sum + stay.seats, 0),
       client.monthlyRent,
+      client.renewalDate || "",
       client.duesAmount,
       client.kind === "active"
         ? (() => {

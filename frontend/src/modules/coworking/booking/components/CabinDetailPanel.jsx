@@ -27,6 +27,9 @@ import DocumentChecklist from "./DocumentChecklist";
 import { usePermissions } from "../../../../context/usePermissions";
 import { isRestrictedClientFile, RESTRICTED_DOCUMENT_NOTE } from "../../../../utils/clientDocumentAccess";
 import { noticeEndDate, todayIso } from "../../../../utils/noticePeriod";
+import { uploadFile } from "../../../../services/uploadService";
+
+const signedInUser = () => { try { return JSON.parse(localStorage.getItem("user") || "{}"); } catch { return {}; } };
 
 /*
  * Record a client's notice (Enhancement Nov 2026, 11): when it starts and how
@@ -34,20 +37,57 @@ import { noticeEndDate, todayIso } from "../../../../utils/noticePeriod";
  * corrected to match what was agreed.
  */
 const NoticeForm = ({ contract, onSave, onCancel }) => {
-  const [form, setForm] = useState({ activationDate: todayIso(), durationDays: String(contract.noticePeriodDays ?? 30), remarks: "", expectedVacatingDate: "" });
-  const expected = form.expectedVacatingDate || noticeEndDate(form.activationDate, { days: Number(form.durationDays) || 0 });
-  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value, ...(key !== "expectedVacatingDate" && key !== "remarks" ? { expectedVacatingDate: "" } : {}) }));
+  const [form, setForm] = useState({ activationDate: todayIso(), unit: "DAYS", duration: String(contract.noticePeriodDays ?? 30), givenBy: "CLIENT", remarks: "", expectedVacatingDate: "" });
+  const [doc, setDoc] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const n = Number(form.duration) || 0;
+  const expected = form.expectedVacatingDate || noticeEndDate(form.activationDate, form.unit === "MONTHS" ? { months: n } : { days: n });
+  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value, ...(["activationDate", "unit", "duration"].includes(key) ? { expectedVacatingDate: "" } : {}) }));
+  const pick = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { setError("File is over the 10 MB limit."); return; }
+    setBusy(true); setError("");
+    try {
+      const saved = await uploadFile(file, "coworking-documents");
+      setDoc({ url: saved.url, fileName: saved.fileName || file.name, size: saved.size || file.size, type: saved.mimeType || file.type, uploadedAt: new Date().toISOString() });
+    } catch (e) { setError(e.message || "Upload failed"); } finally { setBusy(false); }
+  };
+  const save = () => {
+    const me = signedInUser();
+    onSave({
+      activationDate: form.activationDate,
+      durationDays: form.unit === "DAYS" ? n : 0,
+      durationMonths: form.unit === "MONTHS" ? n : 0,
+      expectedVacatingDate: expected,
+      givenBy: form.givenBy,
+      remarks: form.remarks,
+      document: doc,
+      recordedBy: me.name || me.email || "",
+      recordedById: me._id || me.id || "",
+    });
+  };
   const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[12.5px] text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 dark:border-amber-500/30 dark:bg-amber-500/10">
       <div className="grid grid-cols-2 gap-2">
         <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice starts<input type="date" className={field} value={form.activationDate} onChange={set("activationDate")} /></label>
-        <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice period (days)<input type="number" min="1" className={field} value={form.durationDays} onChange={set("durationDays")} /></label>
+        <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice period
+          <span className="mt-1 flex gap-1"><input type="number" min="1" className={field.replace("mt-1 ", "")} value={form.duration} onChange={set("duration")} /><select className={field.replace("mt-1 w-full", "w-24")} value={form.unit} onChange={set("unit")}><option value="DAYS">days</option><option value="MONTHS">months</option></select></span>
+        </label>
+        <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice given by<select className={field} value={form.givenBy} onChange={set("givenBy")}><option value="CLIENT">Client</option><option value="COMPANY">The Office On Rent</option></select></label>
         <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Expected vacating date<input type="date" className={field} value={expected} onChange={set("expectedVacatingDate")} /></label>
         <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Remarks<textarea rows={2} className={field} value={form.remarks} onChange={set("remarks")} /></label>
+        <label className="col-span-2 text-[11.5px] font-medium text-slate-700 dark:text-slate-300">Notice document (letter / email)
+          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" className="mt-1 block w-full text-[12px]" onChange={pick} disabled={busy} />
+          <span className="text-[11px] text-slate-500">{busy ? "Uploading…" : doc ? `Attached: ${doc.fileName}` : "Optional"}</span>
+        </label>
+        {error ? <div className="col-span-2 text-[11.5px] text-rose-600">{error}</div> : null}
       </div>
       <div className="flex gap-2">
-        <Button size="sm" disabled={!form.activationDate || !expected} onClick={() => onSave({ activationDate: form.activationDate, durationDays: Number(form.durationDays) || 0, expectedVacatingDate: expected, remarks: form.remarks })}>Save notice</Button>
+        <Button size="sm" disabled={!form.activationDate || !expected || busy} onClick={save}>Save notice</Button>
         <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
@@ -116,15 +156,16 @@ const CabinFacts = ({ cabin }) => (
       <p className="mt-0.5 text-[15px] font-semibold text-slate-950 dark:text-slate-50">{cabin.seats} seater</p>
     </div>
     <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">Monthly rent</p>
+      {/* A let cabin shows what its tenant pays; an empty one its list rate. */}
+      <p className="text-[11px] text-slate-500 dark:text-slate-400">{cabin.contract ? "Tenant's rent / month" : "List rent / month"}</p>
       <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-slate-950 dark:text-slate-50">
-        {formatCurrency(cabin.monthlyRent)}
+        {formatCurrency(cabin.contract?.monthlyRent ?? cabin.monthlyRent)}
       </p>
     </div>
   </div>
 );
 
-const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTransfer, onOpenClient, onEditClient, propertyLabel }) => {
+const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTransfer, onOpenClient, onOpenFormerClient, onEditClient, propertyLabel }) => {
   const { canDownloadClientDocuments } = usePermissions();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const meta = STATUS_META[cabin.status];
@@ -255,12 +296,17 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
               />
               <Row label="Token paid" value={formatCurrency(contract.tokenAmount || 0)} />
               <Row label="Notice period" value={`${contract.noticePeriodDays ?? 30} days`} />
+              <Row label="Agreement renewal date" value={contract.renewalDate ? formatDate(contract.renewalDate) : "Not set"} />
               {["ACTIVE", "SCHEDULED"].includes(contract.noticeStatus) ? (
                 <Row
                   label={contract.noticeStatus === "ACTIVE" ? "On notice" : "Notice starts"}
                   value={<span className="font-semibold text-amber-700 dark:text-amber-400">{formatDate(contract.notice.activationDate)} · vacating {formatDate(contract.notice.expectedVacatingDate)}{contract.vacatesInDays != null && contract.vacatesInDays >= 0 ? ` (${contract.vacatesInDays} days)` : ""}</span>}
                 />
               ) : null}
+              {contract.notice && contract.notice.status !== "WITHDRAWN" ? <>
+                <Row label="Notice details" value={[contract.notice.durationMonths ? `${contract.notice.durationMonths} month(s)` : `${contract.notice.durationDays} days`, contract.notice.givenBy === "COMPANY" ? "given by us" : "given by client", contract.notice.recordedBy && `recorded by ${contract.notice.recordedBy}`, contract.notice.remarks].filter(Boolean).join(" · ")} />
+                {contract.notice.document?.url ? <Row label="Notice document" value={!canDownloadClientDocuments && isRestrictedClientFile(contract.notice.document.url) ? RESTRICTED_DOCUMENT_NOTE : <a href={contract.notice.document.url} target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">View {contract.notice.document.fileName || "notice"}</a>} /> : null}
+              </> : null}
               <Row label="Date of birth" value={formatDate(clientDateOfBirth) || "-"} />
               <div className="mt-3 border-t pt-2"><h4 className="text-xs font-semibold">Security Cheque</h4><Row label="Cheque number" value={contract.securityCheque?.number} /><Row label="Bank" value={contract.securityCheque?.bank} /><Row label="Amount" value={formatCurrency(contract.securityCheque?.amount || 0)} /><Row label="Cheque date" value={contract.securityCheque?.date} />{contract.securityCheque?.file?.url && !canDownloadClientDocuments && isRestrictedClientFile(contract.securityCheque.file.url) ? <Row label="Cheque copy" value={RESTRICTED_DOCUMENT_NOTE} /> : contract.securityCheque?.file?.url ? <Row label="Cheque copy" value={<a href={contract.securityCheque.file.url} target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline dark:text-blue-400">View {contract.securityCheque.file.fileName || "cheque"}</a>} /> : <Row label="Cheque copy" value="Not uploaded" />}</div>
               <Row
@@ -446,11 +492,9 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
         {cabin.previousClients.length ? (
           <ol className="space-y-1.5">
             {cabin.previousClients.map((stay) => (
-              // A departed tenant has no live record to open, so these are read
-              // only. Making them look clickable would promise a screen that
-              // cannot exist.
+              // A departed client keeps their own record in the client directory (12.2).
               <li key={stay.id}>
-                <div className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 px-2.5 py-2 text-left dark:border-slate-700">
+                <button type="button" onClick={() => onOpenFormerClient?.(stay.clientId || stay.client?.id || "")} className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 px-2.5 py-2 text-left transition hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-700 dark:hover:bg-blue-500/10">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     {initials(stay.name)}
                   </span>
@@ -459,10 +503,11 @@ const CabinDetailPanel = ({ cabin, onClose, onAction, onOnboard, onHold, onTrans
                       {stay.name}
                     </span>
                     <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                      {formatDate(stay.from)} – {formatDate(stay.to)} · {monthsBetween(stay.from, stay.to)} months
+                      {formatDate(stay.from)} – {formatDate(stay.to)} · {monthsBetween(stay.from, stay.to)} months{stay.monthlyRent ? ` · ₹${Number(stay.monthlyRent).toLocaleString("en-IN")}/mo` : ""}{stay.endReason ? ` · ${stay.endReason}` : ""}
                     </span>
                   </span>
-                </div>
+                  <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">Open</span>
+                </button>
               </li>
             ))}
           </ol>

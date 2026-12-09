@@ -54,6 +54,22 @@ export type SecurityCheque = {
   file?: { url: string; fileName?: string; size?: number; type?: string; uploadedAt?: string } | null;
 };
 
+const validDay = (value: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+
+/*
+ * Recurring monthly rental revenue (change request 6A; same rule as web
+ * boardStore monthlyRentalRevenue): the rent each current tenant agreed, over
+ * occupied (BOOKED) cabins. Cabins on hold are not paying yet.
+ */
+export const monthlyRentalRevenue = (cabins: { status: string; client?: { id?: string } | null; contract?: { monthlyRent?: number } | null }[] = []) => {
+  const paying = cabins.filter((cabin) => cabin.status === "BOOKED" && cabin.client && cabin.contract);
+  return {
+    total: paying.reduce((sum, cabin) => sum + (Number(cabin.contract!.monthlyRent) || 0), 0),
+    cabins: paying.length,
+    tenants: new Set(paying.map((cabin) => cabin.client!.id)).size,
+  };
+};
+
 export type BoardContract = {
   id: string;
   startDate: string;
@@ -70,6 +86,8 @@ export type BoardContract = {
   nextInvoiceAmount: number;
   duesAmount: number;
   notes?: string;
+  // Change request 6B: agreement renewal date, YYYY-MM-DD ("" when not set).
+  renewalDate?: string;
   /* Derived on load, never stored meaningfully. */
   endsInDays?: number;
 };
@@ -112,6 +130,7 @@ export type OnboardTerms = {
   tokenAmount?: number;
   securityCheque?: SecurityCheque;
   notes?: string;
+  renewalDate?: string;
 };
 
 export type BoardAction =
@@ -339,6 +358,7 @@ export const boardReducer = (state: BoardState, action: BoardAction): BoardState
             nextInvoiceAmount: rent,
             duesAmount: 0,
             notes: terms.notes || "",
+            renewalDate: validDay(terms.renewalDate),
           },
         };
       });
@@ -526,6 +546,7 @@ export const boardReducer = (state: BoardState, action: BoardAction): BoardState
                   tokenAmount: shareOf(cabin, held, Number(terms.tokenAmount || 0)),
                   securityCheque: { ...(terms.securityCheque || {}) },
                   notes: terms.notes || "",
+                  renewalDate: terms.renewalDate === undefined ? cabin.contract.renewalDate || "" : validDay(terms.renewalDate),
                 },
               }
             : cabin,
@@ -580,6 +601,7 @@ export type DirectoryClient = BoardClient & {
   monthlyRent: number;
   duesAmount: number;
   earliestEnd: string | null;
+  renewalDate: string;
   stays: { id: string; cabinCode: string; cabinLabel: string; seats: number; from: string; to: string; months: number }[];
   totalMonths: number;
   lastLeft: string | null;
@@ -607,6 +629,7 @@ export const clientsFrom = (cabins: Cabin[]) => {
           monthlyRent: 0,
           duesAmount: 0,
           earliestEnd: null,
+          renewalDate: "",
           stays: [],
           totalMonths: 0,
           lastLeft: null,
@@ -617,6 +640,8 @@ export const clientsFrom = (cabins: Cabin[]) => {
       existing.monthlyRent += cabin.contract?.monthlyRent || 0;
       existing.duesAmount += cabin.contract?.duesAmount || 0;
       if (cabin.contract && (!existing.earliestEnd || new Date(cabin.contract.endDate) < new Date(existing.earliestEnd))) existing.earliestEnd = cabin.contract.endDate;
+      const renewal = cabin.contract?.renewalDate || "";
+      if (renewal && (!existing.renewalDate || renewal < existing.renewalDate)) existing.renewalDate = renewal;
       byId.set(client.id, existing);
     });
   return [...byId.values()].sort((a, b) => b.monthlyRent - a.monthlyRent);
@@ -648,6 +673,7 @@ export const directoryFrom = (cabins: Cabin[]): DirectoryClient[] => {
           monthlyRent: 0,
           duesAmount: 0,
           earliestEnd: null,
+          renewalDate: "",
           stays: [],
           totalMonths: 0,
           lastLeft: null,
@@ -682,7 +708,9 @@ export const summarize = (cabins: Cabin[]) => {
     letCabins,
     percent: cabins.length ? Math.round((letCabins / cabins.length) * 100) : 0,
     vacantCapacity: cabins.filter((cabin) => cabin.status === "VACANT").reduce((total, cabin) => total + cabin.seats, 0),
-    monthlyRevenue: cabins.filter((cabin) => cabin.status === "BOOKED").reduce((total, cabin) => total + cabin.monthlyRent, 0),
+    // Tenants' agreed rents, not list rates (change request 6A).
+    monthlyRevenue: monthlyRentalRevenue(cabins).total,
+    payingTenants: monthlyRentalRevenue(cabins).tenants,
     freeingSoon,
     overdue,
     overdueAmount: overdue.reduce((total, cabin) => total + (cabin.contract?.duesAmount || 0), 0),

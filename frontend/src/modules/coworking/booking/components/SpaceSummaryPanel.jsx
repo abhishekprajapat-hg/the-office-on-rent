@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, DoorOpen, IndianRupee } from "lucide-reac
 import { cn } from "../../../../components/ui";
 import { formatCurrency } from "../../../../utils/format";
 import { STATUS_META, STATUS_ORDER } from "../cabinData";
+import { monthlyRentalRevenue } from "../boardStore";
 
 /*
  * The standing summary, as three cards rather than one long one. They answer
@@ -60,9 +61,8 @@ const SpaceSummaryPanel = ({
     .filter((cabin) => cabin.status === "VACANT")
     .reduce((total, cabin) => total + cabin.seats, 0);
 
-  const monthlyRevenue = cabins
-    .filter((cabin) => cabin.status === "BOOKED")
-    .reduce((total, cabin) => total + cabin.monthlyRent, 0);
+  // The tenants' agreed rents, not the cabins' list rates (change request 6A).
+  const revenue = monthlyRentalRevenue(cabins);
 
   const freeingSoon = cabins
     .filter((cabin) => cabin.status === "BOOKED" && cabin.contract?.endsInDays <= 45)
@@ -88,7 +88,12 @@ const SpaceSummaryPanel = ({
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <StatBox icon={IndianRupee} value={formatCurrency(monthlyRevenue)} label="per month" />
+          <StatBox
+            icon={IndianRupee}
+            value={formatCurrency(revenue.total)}
+            label="rent per month"
+            hint={`from ${revenue.tenants} tenant${revenue.tenants === 1 ? "" : "s"} in ${revenue.cabins} occupied cabin${revenue.cabins === 1 ? "" : "s"}`}
+          />
           <StatBox
             icon={DoorOpen}
             value={counts.VACANT}

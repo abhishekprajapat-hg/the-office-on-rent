@@ -83,6 +83,29 @@ const emptyInventory = () =>
     previousClientCount: 0,
   }));
 
+/* A YYYY-MM-DD day or "" - the board keeps renewal dates as plain days. */
+const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+
+/*
+ * Recurring monthly rental revenue (change request 6A, 9 Dec 2026).
+ *
+ * The rent each current tenant actually agreed (cabin.contract.monthlyRent),
+ * added up over occupied (BOOKED) cabins - not the cabins' list rates. A
+ * multi-cabin booking's rent is already split across its cabins, so nothing is
+ * counted twice. It follows the board, so it changes as soon as a tenant moves
+ * in, moves out or has their rent edited. Cabins on hold (RESERVED) are not
+ * paying yet; tenants serving notice still are, until they leave.
+ *   10 occupied cabins x Rs 10,000 = Rs 1,00,000 a month.
+ */
+export const monthlyRentalRevenue = (cabins = []) => {
+  const paying = cabins.filter((cabin) => cabin.status === "BOOKED" && cabin.client && cabin.contract);
+  return {
+    total: paying.reduce((sum, cabin) => sum + (Number(cabin.contract.monthlyRent) || 0), 0),
+    cabins: paying.length,
+    tenants: new Set(paying.map((cabin) => cabin.client.id)).size,
+  };
+};
+
 const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / DAY);
 const addMonths = (iso, months) => {
   const date = new Date(iso);
@@ -129,7 +152,7 @@ const entry = (kind, title, detail, cabinCodes = []) => ({
 });
 
 /** Move the sitting client into the cabin's history. */
-const archiveClient = (cabin) => {
+const archiveClient = (cabin, endReason = "") => {
   if (!cabin.client || !cabin.contract) return cabin.previousClients;
   return [
     {
@@ -143,6 +166,10 @@ const archiveClient = (cabin) => {
       // Kept with the stay so the client's history shows what they paid and how they left.
       monthlyRent: cabin.contract.monthlyRent || 0,
       deposit: cabin.contract.deposit || 0,
+      // The whole agreement as it stood (terms, cheque, dues, documents) - never overwritten by the next client (12.3).
+      contract: JSON.parse(JSON.stringify(cabin.contract)),
+      vacatedOn: new Date().toISOString().slice(0, 10),
+      endReason: String(endReason || "").slice(0, 300),
       notice: cabin.contract.notice ? { ...cabin.contract.notice, status: noticeStatus(cabin.contract.notice) === "ACTIVE" ? "COMPLETED" : cabin.contract.notice.status } : null,
     },
     ...cabin.previousClients,
@@ -229,6 +256,8 @@ export const boardReducer = (state, action) => {
             nextInvoiceAmount: rent,
             duesAmount: 0,
             notes: terms.notes || "",
+            // Change request 6B: when the agreement is due for renewal (YYYY-MM-DD, optional).
+            renewalDate: validDay(terms.renewalDate),
           },
         };
       });
@@ -301,7 +330,7 @@ export const boardReducer = (state, action) => {
       const cabin = cabins.find((item) => item.code === action.cabinCode);
       return {
         cabins: patch(cabins, [action.cabinCode], (item) =>
-          vacate(item, { previousClients: archiveClient(item), previousClientCount: item.previousClientCount + 1 }),
+          vacate(item, { previousClients: archiveClient(item, action.reason), previousClientCount: item.previousClientCount + 1 }),
         ),
         activity: [
           entry("release", `${action.cabinCode} released`, `${cabin.client?.name} moved out`, [action.cabinCode]),
@@ -318,16 +347,19 @@ export const boardReducer = (state, action) => {
     case "GIVE_NOTICE": {
       const cabin = cabins.find((item) => item.code === action.cabinCode);
       if (!cabin?.contract || !cabin.client) return state;
-      const days = Number(action.durationDays) || Number(cabin.contract.noticePeriodDays) || 30;
+      const months = Number(action.durationMonths) || 0;
+      const days = months ? 0 : Number(action.durationDays) || Number(cabin.contract.noticePeriodDays) || 30;
       const notice = {
         activationDate: action.activationDate,
         durationDays: days,
-        expectedVacatingDate: action.expectedVacatingDate || noticeEndDate(action.activationDate, { days }),
+        durationMonths: months,
+        expectedVacatingDate: action.expectedVacatingDate || noticeEndDate(action.activationDate, months ? { months } : { days }),
         givenBy: action.givenBy || "CLIENT",
         remarks: String(action.remarks || "").slice(0, 1000),
         document: action.document || null,
         recordedAt: now,
         recordedBy: action.recordedBy || "",
+        recordedById: action.recordedById || "",
         status: "",
       };
       notice.status = noticeStatus(notice);
@@ -377,7 +409,7 @@ export const boardReducer = (state, action) => {
         contract: { ...from.contract, monthlyRent: to.monthlyRent, deposit: to.deposit },
       }));
       next = patch(next, [action.fromCode], (item) =>
-        vacate(item, { previousClients: archiveClient(item), previousClientCount: item.previousClientCount + 1 }),
+        vacate(item, { previousClients: archiveClient(item, `Moved to ${action.toCode}`), previousClientCount: item.previousClientCount + 1 }),
       );
       return {
         cabins: next,
@@ -522,6 +554,7 @@ export const boardReducer = (state, action) => {
                   tokenAmount: shareOf(cabin, held, Number(terms.tokenAmount || 0)),
                   securityCheque: { ...terms.securityCheque },
                   notes: terms.notes || "",
+                  renewalDate: terms.renewalDate === undefined ? (cabin.contract.renewalDate || "") : validDay(terms.renewalDate),
                 },
               }
             : cabin,
@@ -758,8 +791,11 @@ export const clientsFrom = (cabins) => {
         monthlyRent: 0,
         duesAmount: 0,
         earliestEnd: null,
+        renewalDate: "",
       };
       existing.cabins.push(cabin);
+      const renewal = cabin.contract?.renewalDate || "";
+      if (renewal && (!existing.renewalDate || renewal < existing.renewalDate)) existing.renewalDate = renewal;
       existing.capacity += cabin.seats;
       existing.monthlyRent += cabin.contract?.monthlyRent || 0;
       existing.duesAmount += cabin.contract?.duesAmount || 0;
@@ -824,6 +860,9 @@ export const directoryFrom = (cabins) => {
         monthlyRent: stay.monthlyRent || 0,
         deposit: stay.deposit || 0,
         notice: stay.notice || null,
+        contract: stay.contract || null,
+        vacatedOn: stay.vacatedOn || String(stay.to || "").slice(0, 10),
+        endReason: stay.endReason || "",
       });
       record.totalMonths += monthsBetween(stay.from, stay.to);
       if (!record.lastLeft || new Date(stay.to) > new Date(record.lastLeft)) record.lastLeft = stay.to;

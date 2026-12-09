@@ -118,7 +118,7 @@ export const BookingBoardScreen = () => {
             </Text>
           </View>
           <Text variant="small" color="muted">
-            {summary.letCabins} of {scoped.length} cabins let · {rupees(summary.monthlyRevenue)} a month · {summary.counts.VACANT} vacant seating {summary.vacantCapacity}
+            {summary.letCabins} of {scoped.length} cabins let · {rupees(summary.monthlyRevenue)} rent a month from {summary.payingTenants} tenant{summary.payingTenants === 1 ? "" : "s"} · {summary.counts.VACANT} vacant seating {summary.vacantCapacity}
           </Text>
           <ProgressBar value={summary.percent / 100} />
         </Card>

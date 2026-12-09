@@ -45,6 +45,7 @@ type TermsForm = {
   depositMode: "months" | "custom";
   depositAmount: string;
   noticePeriodDays: string;
+  renewalDate: string;
   tokenAmount: string;
   cheque: { number: string; bank: string; amount: string; date: string; notes: string; file: SecurityCheque["file"] };
   notes: string;
@@ -75,6 +76,7 @@ const emptyTerms = (): TermsForm => ({
   depositMode: "months",
   depositAmount: "",
   noticePeriodDays: "30",
+  renewalDate: "",
   tokenAmount: "0",
   cheque: { number: "", bank: "", amount: "0", date: "", notes: "", file: null },
   notes: "",
@@ -133,6 +135,7 @@ export const OnboardScreen = ({ route, navigation }: RootScreenProps<"Onboard">)
       depositMode: custom ? "custom" : "months",
       depositAmount: custom ? String(cabins.reduce((sum, cabin) => sum + (cabin.contract?.deposit || 0), 0)) : "",
       noticePeriodDays: String(contract.noticePeriodDays ?? 30),
+      renewalDate: contract.renewalDate || "",
       tokenAmount: String(cabins.reduce((sum, cabin) => sum + (cabin.contract?.tokenAmount || 0), 0)),
       cheque: {
         number: contract.securityCheque?.number || "",
@@ -215,6 +218,7 @@ export const OnboardScreen = ({ route, navigation }: RootScreenProps<"Onboard">)
       depositMode: terms.depositMode,
       depositAmount: custom ? customDeposit : null,
       noticePeriodDays: Number(terms.noticePeriodDays),
+      renewalDate: terms.renewalDate,
       tokenAmount: Number(terms.tokenAmount),
       securityCheque: { ...terms.cheque, amount: Number(terms.cheque.amount) || 0 },
       notes: terms.notes,
@@ -345,6 +349,15 @@ export const OnboardScreen = ({ route, navigation }: RootScreenProps<"Onboard">)
               Term
             </Text>
             <Segmented options={TERM_OPTIONS.map((months) => ({ key: String(months), label: `${months}m` }))} value={String(terms.termMonths)} onChange={(value) => setTerms((prev) => ({ ...prev, termMonths: Number(value) }))} />
+            {/* Change request 6B: stored on the agreement, shown on the cabin and the client. */}
+            <DateTimeField
+              label="Agreement renewal date"
+              mode="date"
+              value={terms.renewalDate ? new Date(`${terms.renewalDate}T00:00:00`) : null}
+              minimumDate={terms.startDate}
+              onChange={(value) => setTerms((prev) => ({ ...prev, renewalDate: value ? isoDay(value) : "" }))}
+              clearable
+            />
             <Field
               label="Monthly rent"
               value={terms.rentOverride}

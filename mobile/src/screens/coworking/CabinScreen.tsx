@@ -87,9 +87,9 @@ export const CabinScreen = ({ route, navigation }: RootScreenProps<"Cabin">) => 
           </View>
           <View style={[styles.fact, { borderColor: colors.border }]}>
             <Text variant="tiny" color="muted">
-              Monthly rent
+              {cabin.contract ? "Tenant's rent / month" : "List rent / month"}
             </Text>
-            <Text variant="bodyStrong">{rupees(cabin.monthlyRent)}</Text>
+            <Text variant="bodyStrong">{rupees(cabin.contract?.monthlyRent ?? cabin.monthlyRent)}</Text>
           </View>
         </View>
       </Card>
@@ -153,6 +153,7 @@ export const CabinScreen = ({ route, navigation }: RootScreenProps<"Cabin">) => 
               </Text>
             )}
             <FactRow label="Monthly rent" value={rupees(contract!.monthlyRent)} />
+            <FactRow label="Agreement renewal date" value={contract!.renewalDate ? formatDate(contract!.renewalDate) : "Not set"} />
             <FactRow
               label="Deposit"
               value={`${rupees(contract!.deposit)}${contract!.depositMode === "custom" ? " (custom)" : contract!.depositMonths ? ` (${contract!.depositMonths} ${contract!.depositMonths === 1 ? "month" : "months"})` : ""}`}

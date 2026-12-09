@@ -246,7 +246,7 @@ const BookingBoard = () => {
   };
 
   const exportCsv = () => {
-    const header = ["Cabin", "Wing", "Capacity", "Status", "Client", "Monthly rent", "Agreement ends", "Dues"];
+    const header = ["Cabin", "Wing", "Capacity", "Status", "Client", "Monthly rent", "Agreement ends", "Renewal date", "Dues"];
     const rows = cabins.map((cabin) => [
       cabin.label,
       cabin.wing,
@@ -255,6 +255,7 @@ const BookingBoard = () => {
       cabin.client?.name || "",
       cabin.contract?.monthlyRent ?? cabin.monthlyRent,
       cabin.contract ? new Date(cabin.contract.endDate).toISOString().slice(0, 10) : "",
+      cabin.contract?.renewalDate || "",
       cabin.contract?.duesAmount || 0,
     ]);
     const csv = [header, ...rows].map((row) => row.map(csvEscape).join(",")).join(CSV_NEWLINE);
@@ -541,6 +542,7 @@ const BookingBoard = () => {
               setDetailCode("");
             }}
             onOpenClient={() => navigate(`/coworking/clients?client=${detailCabin.client.id}`)}
+            onOpenFormerClient={(id) => navigate(id ? `/coworking/clients?client=${id}` : "/coworking/clients")}
           />
         ) : null}
       </CabinSheet>
@@ -612,6 +614,7 @@ const BookingBoard = () => {
               : "",
             notes: editingContract.notes,
             noticePeriodDays: editingContract.noticePeriodDays,
+            renewalDate: editingContract.renewalDate || "",
             tokenAmount: editingCabins.reduce((total, cabin) => total + (cabin.contract?.tokenAmount || 0), 0),
             securityCheque: editingContract.securityCheque,
           }}

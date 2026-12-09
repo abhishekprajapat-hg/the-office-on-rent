@@ -228,10 +228,13 @@ const ClientProfile = ({ client, onOpenCabin, onRecordPayment, onDocumentsChange
               );
             })}
           </ul>
-          {client.earliestEnd ? (
+          {/* Change request 6B: the renewal date recorded on the agreement; the end date is only a fallback. */}
+          {client.renewalDate || client.earliestEnd ? (
             <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
               <CalendarClock aria-hidden="true" size={12} />
-              Next renewal {formatDate(client.earliestEnd)}
+              {client.renewalDate
+                ? <>Agreement renewal date <span className="font-semibold text-slate-700 dark:text-slate-200">{formatDate(client.renewalDate)}</span></>
+                : <>Agreement ends {formatDate(client.earliestEnd)} · no renewal date set (Edit to add one)</>}
             </p>
           ) : null}
         </Section>
@@ -252,7 +255,7 @@ const ClientProfile = ({ client, onOpenCabin, onRecordPayment, onDocumentsChange
               {client.stays.map((stay) => (
                 <li
                   key={stay.id}
-                  className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700"
+                  className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700"
                 >
                   <button
                     type="button"
@@ -270,6 +273,22 @@ const ClientProfile = ({ client, onOpenCabin, onRecordPayment, onDocumentsChange
                   </span>
                   {stay.monthlyRent ? <span className="hidden w-24 shrink-0 text-right text-[11.5px] tabular-nums text-slate-500 sm:inline dark:text-slate-400">₹{Number(stay.monthlyRent).toLocaleString("en-IN")}/mo</span> : null}
                   {stay.notice?.activationDate ? <span className="text-[11px] text-amber-700 dark:text-amber-400" title={stay.notice.remarks || ""}>notice {formatDate(stay.notice.activationDate)}</span> : null}
+                  {/* 12.3: what this stay was on - kept apart from any later client of the cabin. */}
+                  <details className="basis-full text-[11.5px] text-slate-600 dark:text-slate-300">
+                    <summary className="cursor-pointer select-none text-slate-500">Stay details</summary>
+                    <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-3">
+                      <span>Vacated: {formatDate(stay.vacatedOn || stay.to)}</span>
+                      {stay.endReason ? <span>Reason: {stay.endReason}</span> : null}
+                      <span>Deposit: ₹{Number(stay.deposit || 0).toLocaleString("en-IN")}</span>
+                      {stay.contract?.lockInMonths ? <span>Lock-in: {stay.contract.lockInMonths} months</span> : null}
+                      {stay.contract?.tokenAmount ? <span>Token: ₹{Number(stay.contract.tokenAmount).toLocaleString("en-IN")}</span> : null}
+                      {stay.contract ? <span>Dues at exit: ₹{Number(stay.contract.duesAmount || 0).toLocaleString("en-IN")}</span> : null}
+                      {stay.contract?.noticePeriodDays != null ? <span>Notice period: {stay.contract.noticePeriodDays} days</span> : null}
+                      {stay.contract?.endDate ? <span>Agreement end: {formatDate(stay.contract.endDate)}</span> : null}
+                      {stay.contract?.securityCheque?.number ? <span>Security cheque: {stay.contract.securityCheque.number}</span> : null}
+                      {stay.notice?.expectedVacatingDate ? <span>Notice: {formatDate(stay.notice.activationDate)} → {formatDate(stay.notice.expectedVacatingDate)}{stay.notice.document?.url ? " · letter on file" : ""}</span> : null}
+                    </div>
+                  </details>
                 </li>
               ))}
             </ol>
