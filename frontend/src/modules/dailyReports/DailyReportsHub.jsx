@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  AlertTriangle, CalendarDays, CheckCircle2, ClipboardCheck, Clock, Download, FileSpreadsheet,
+  AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ClipboardCheck, Clock, Download, FileSpreadsheet,
   History, Loader2, LogOut, Pencil, Printer, RefreshCw, Users,
 } from "lucide-react";
 import { usePermissions } from "../../context/usePermissions";
@@ -11,7 +11,7 @@ import Modal from "../../components/ui/Modal";
 import { TabButton, Tabs } from "../../components/ui/Tabs";
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass, SectionHeader, StatCard } from "../salary/salaryUi";
 import DailyReportForm from "./DailyReportForm";
-import LeadResponseReport from "./LeadResponseReport";
+import { DailyReportsOverview, EmployeeActivityChart, TodayActivityChart } from "./DailyReportCharts";
 import { emptyFormValue, findFormProblem, toPayload, valueFromReport } from "./dailyReportFormValue";
 import {
   amendDailyReport, getDailyReportDayStatus, getDailyReportForms, getDailyReportSummary, getDailyReportTargets, getMyDailyReportToday,
@@ -126,6 +126,11 @@ const TodayReport = ({ onToast, fromCheckout }) => {
           ) : null}
         </SectionHeader>
         <div className="p-5">
+          {submitted && !editing ? (
+            <div className="mb-5 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+              <TodayActivityChart form={data.form} report={data.report} targets={data.targets || {}} />
+            </div>
+          ) : null}
           <DailyReportForm form={data.form} value={value} onChange={setValue} errorField={errorField} disabled={submitted && !editing} targets={data.targets || {}} />
           {data.report?.amendments?.length ? (
             <p className="mt-4 text-[12px] text-slate-500">Edited {data.report.amendments.length} time(s); earlier values are kept in the history.</p>
@@ -198,91 +203,125 @@ const CorrectionDialog = ({ employee, day, forms, onClose, onSaved, onToast }) =
   );
 };
 
-const EmployeeBlock = ({ employee, forms, canCorrect, onCorrect }) => {
+/* 9 Dec 2026: table redesigned - readable dates, one footer row with total, average and target, missing days as chips. */
+const shortDate = (key, withYear = false) => new Date(`${key}T00:00:00Z`).toLocaleDateString("en-IN", {
+  timeZone: "UTC", day: "2-digit", month: "short", ...(withYear ? { year: "numeric" } : { weekday: "short" }),
+});
+const numCls = (v) => (v === undefined || v === null || v === "" ? "text-slate-300" : Number(v) === 0 ? "text-slate-400" : "text-slate-900");
+const initials = (name = "") => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+
+const EmployeeBlock = ({ employee, forms, canCorrect, onCorrect, showCharts }) => {
   const cols = columnsFor(employee, forms);
+  const hasTargets = Object.keys(employee.periodTargets || {}).length > 0;
+  const extraCols = cols.texts.length + (cols.hasIssues ? 1 : 0) + (canCorrect ? 1 : 0);
   return (
-    <section className={cardClass}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3">
+    <section className={`${cardClass} overflow-hidden`}>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 text-[12.5px] font-bold text-blue-700">{initials(employee.user?.name)}</span>
         <div className="min-w-0 flex-1">
           <p className="text-[14px] font-semibold text-slate-900">{employee.user?.name}</p>
           <p className="text-[12px] text-slate-500">{roleLabel(employee.user?.role)} · {segmentLabel(employee.user?.roleType)}</p>
         </div>
-        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[12px] font-semibold text-emerald-700">{employee.daysSubmitted} reported</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[12px] font-semibold text-emerald-700">
+          <CheckCircle2 size={13} /> {employee.daysSubmitted} reported
+        </span>
         {employee.missingDates.length ? (
-          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[12px] font-semibold text-rose-700" title={employee.missingDates.map(formatDateKey).join(", ")}>
-            {employee.missingDates.length} missing
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[12px] font-semibold text-rose-700">
+            <AlertTriangle size={13} /> {employee.missingDates.length} missing
           </span>
         ) : null}
       </div>
+      {showCharts && employee.days.length ? <EmployeeActivityChart employee={employee} forms={forms} /> : null}
       {employee.days.length ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-[12.5px]">
+        <div className="overflow-x-auto border-t border-slate-100">
+          <table className="w-full min-w-[640px] border-collapse text-[13px] tabular-nums">
             <thead>
-              <tr className="bg-slate-50 text-left text-[11.5px] font-semibold uppercase tracking-wide text-slate-500">
-                <th className="px-3 py-2">Date</th>
-                {cols.counts.map((f) => <th key={f.key} className="px-3 py-2 text-right">{f.label}</th>)}
-                {cols.texts.map((f) => <th key={f.key} className="px-3 py-2">{f.label}</th>)}
-                {cols.hasIssues ? <th className="px-3 py-2">Issues</th> : null}
-                {canCorrect ? <th className="px-3 py-2" aria-label="Actions" /> : null}
+              <tr className="text-left text-[11.5px] font-semibold text-slate-500">
+                <th className="whitespace-nowrap px-5 py-2.5 font-semibold">Date</th>
+                {cols.counts.map((f) => <th key={f.key} className="px-3 py-2.5 text-right font-semibold">{f.label}</th>)}
+                {cols.texts.map((f) => <th key={f.key} className="px-3 py-2.5 font-semibold">{f.label}</th>)}
+                {cols.hasIssues ? <th className="px-3 py-2.5 font-semibold">Issues</th> : null}
+                {canCorrect ? <th className="px-3 py-2.5" aria-label="Actions" /> : null}
               </tr>
             </thead>
             <tbody>
               {employee.days.map((d) => (
-                <tr key={d._id} className="border-t border-slate-100 align-top">
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-slate-700">
-                    {formatDateKey(d.reportDate)}{d.amended ? <span className="ml-1 text-amber-600" title="Corrected after submission">*</span> : null}
+                <tr key={d._id} className="group border-t border-slate-100 align-top transition-colors hover:bg-blue-50/40">
+                  <td className="whitespace-nowrap px-5 py-2.5" title={formatDateKey(d.reportDate)}>
+                    <span className="font-medium text-slate-800">{shortDate(d.reportDate)}</span>
+                    {d.amended ? <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700" title="Corrected after submission">Edited</span> : null}
                   </td>
-                  {cols.counts.map((f) => <td key={f.key} className="px-3 py-2 text-right font-mono tabular-nums">{d.counts?.[f.key] ?? "–"}</td>)}
-                  {cols.texts.map((f) => <td key={f.key} className="max-w-[260px] px-3 py-2 text-slate-600">{d.notes?.[f.key] || ""}</td>)}
+                  {cols.counts.map((f) => {
+                    const v = d.counts?.[f.key];
+                    return <td key={f.key} className={`px-3 py-2.5 text-right font-semibold ${numCls(v)}`}>{v ?? "–"}</td>;
+                  })}
+                  {cols.texts.map((f) => <td key={f.key} className="max-w-[260px] px-3 py-2.5 text-[12.5px] text-slate-600">{d.notes?.[f.key] || <span className="text-slate-300">–</span>}</td>)}
                   {cols.hasIssues ? (
-                    <td className="max-w-[320px] px-3 py-2 text-slate-600">
-                      {(d.issues || []).map((i, n) => (
-                        <div key={n}>{roleLabel(i.category)}: {i.description} <span className="text-slate-400">({roleLabel(i.status)}, {roleLabel(i.priority)})</span></div>
+                    <td className="max-w-[320px] px-3 py-2.5 text-[12.5px] text-slate-600">
+                      {(d.issues || []).map((i, k) => (
+                        <div key={k} className="mb-1 last:mb-0">
+                          <span className="font-medium text-slate-700">{roleLabel(i.category)}:</span> {i.description}{" "}
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-500">{roleLabel(i.status)} · {roleLabel(i.priority)}</span>
+                        </div>
                       ))}
                     </td>
                   ) : null}
                   {canCorrect ? (
                     <td className="px-3 py-2 text-right">
-                      <button type="button" className="text-[12px] font-semibold text-blue-700 hover:underline" onClick={() => onCorrect(employee, d)}>Correct</button>
+                      <button type="button" onClick={() => onCorrect(employee, d)}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-slate-400 transition hover:bg-blue-50 hover:text-blue-700 group-hover:text-blue-700">
+                        <Pencil size={12} /> Correct
+                      </button>
                     </td>
                   ) : null}
                 </tr>
               ))}
-              <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
-                <td className="px-3 py-2">Total</td>
-                {cols.counts.map((f) => <td key={f.key} className="px-3 py-2 text-right font-mono tabular-nums">{employee.totals?.[f.key] ?? 0}</td>)}
-                <td colSpan={cols.texts.length + (cols.hasIssues ? 1 : 0) + (canCorrect ? 1 : 0)} />
-              </tr>
-              <tr className="bg-slate-50 text-slate-600">
-                <td className="px-3 py-2" title="Average per day with a submitted report">Avg / day reported</td>
-                {cols.counts.map((f) => <td key={f.key} className="px-3 py-2 text-right font-mono tabular-nums">{employee.averages?.[f.key] ?? "–"}</td>)}
-                <td colSpan={cols.texts.length + (cols.hasIssues ? 1 : 0) + (canCorrect ? 1 : 0)} />
-              </tr>
-              {Object.keys(employee.targets || {}).length ? (
-                <tr className="bg-blue-50/60 text-blue-900" title={`Daily target × ${employee.workedDays} day(s) worked in the period`}>
-                  <td className="px-3 py-2">Target (achieved)</td>
-                  {cols.counts.map((f) => {
-                    const target = employee.periodTargets?.[f.key];
-                    const pct = employee.achievement?.[f.key];
-                    return (
-                      <td key={f.key} className="px-3 py-2 text-right font-mono tabular-nums">
-                        {target === undefined ? "–" : <>{target}{pct !== null && pct !== undefined ? <span className={pct >= 100 ? "ml-1 text-emerald-700" : "ml-1 text-amber-700"}>({pct}%)</span> : null}</>}
-                      </td>
-                    );
-                  })}
-                  <td colSpan={cols.texts.length + (cols.hasIssues ? 1 : 0) + (canCorrect ? 1 : 0)} />
-                </tr>
-              ) : null}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-slate-50/80 align-top">
+                <td className="px-5 py-3">
+                  <p className="text-[13px] font-semibold text-slate-900">Period total</p>
+                  <p className="text-[11.5px] text-slate-500">avg per report{hasTargets ? " · target" : ""}</p>
+                </td>
+                {cols.counts.map((f) => {
+                  const total = employee.totals?.[f.key] ?? 0;
+                  const avg = employee.averages?.[f.key];
+                  const target = employee.periodTargets?.[f.key];
+                  const p = employee.achievement?.[f.key];
+                  return (
+                    <td key={f.key} className="px-3 py-3 text-right">
+                      <p className={`text-[15px] font-bold ${Number(total) ? "text-slate-900" : "text-slate-400"}`}>{total}</p>
+                      <p className="text-[11.5px] text-slate-500">{avg ?? "–"}</p>
+                      {target !== undefined ? (
+                        <p className="mt-1 text-[11px]" title={`Target ${target} for ${employee.workedDays} day(s) worked`}>
+                          <span className="text-slate-500">of {target}</span>
+                          {p !== null && p !== undefined ? (
+                            <span className={`ml-1 rounded px-1 py-0.5 font-semibold ${p >= 100 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{p}%</span>
+                          ) : null}
+                        </p>
+                      ) : null}
+                    </td>
+                  );
+                })}
+                {extraCols ? <td colSpan={extraCols} /> : null}
+              </tr>
+            </tfoot>
           </table>
         </div>
       ) : (
-        <p className="px-5 py-4 text-[13px] text-slate-500">No reports in this period.</p>
+        <p className="border-t border-slate-100 px-5 py-4 text-[13px] text-slate-500">No reports in this period.</p>
       )}
       {employee.missingDates.length ? (
-        <p className="border-t border-slate-100 px-5 py-2.5 text-[12px] text-rose-700">
-          Checked in but no report: {employee.missingDates.map(formatDateKey).join(", ")}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-rose-50/40 px-5 py-3">
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-rose-700">
+            <AlertTriangle size={13} /> Checked in, no report:
+          </span>
+          {employee.missingDates.map((k) => (
+            <span key={k} className="rounded-full border border-rose-200 bg-white px-2 py-0.5 text-[11.5px] font-medium text-rose-700" title={formatDateKey(k)}>
+              {shortDate(k)}
+            </span>
+          ))}
+        </div>
       ) : null}
     </section>
   );
@@ -300,6 +339,14 @@ const HistoryView = ({ isManager, onToast }) => {
   const [loading, setLoading] = useState(false);
   const [correcting, setCorrecting] = useState(null);
   const [downloading, setDownloading] = useState("");
+  // Charts sit above the tables; the choice to hide them is remembered per browser.
+  const [showCharts, setShowCharts] = useState(() => {
+    try { return localStorage.getItem("dailyReports.showCharts") !== "0"; } catch { return true; }
+  });
+  const toggleCharts = () => setShowCharts((v) => {
+    try { localStorage.setItem("dailyReports.showCharts", v ? "0" : "1"); } catch { /* storage unavailable */ }
+    return !v;
+  });
 
   const period = useMemo(() => {
     if (mode === "day") return { from: day, to: day };
@@ -350,6 +397,9 @@ const HistoryView = ({ isManager, onToast }) => {
       <section className={cardClass}>
         <SectionHeader icon={History} tone="violet" title={isManager ? "Report history" : "My report history"} subtitle={summary ? periodLabel(summary.from, summary.to) : ""}>
           <div className="ml-auto flex flex-wrap gap-2">
+            <button type="button" className={`${secondaryButtonClass} ${showCharts ? "border-blue-300 bg-blue-50 text-blue-700" : ""}`} onClick={toggleCharts} aria-pressed={showCharts}>
+              <BarChart3 size={14} /> {showCharts ? "Hide charts" : "Show charts"}
+            </button>
             <button type="button" className={secondaryButtonClass} onClick={() => download("pdf")} disabled={!summary || Boolean(downloading)}>
               {downloading === "pdf" ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} PDF
             </button>
@@ -419,6 +469,8 @@ const HistoryView = ({ isManager, onToast }) => {
         </div>
       ) : null}
 
+      {summary && showCharts ? <DailyReportsOverview summary={summary} isManager={isManager} /> : null}
+
       {summary ? (
         summary.employees.length ? summary.employees.map((e) => (
           <EmployeeBlock
@@ -426,6 +478,7 @@ const HistoryView = ({ isManager, onToast }) => {
             employee={e}
             forms={summary.forms}
             canCorrect={isManager}
+            showCharts={showCharts && summary.employees.length > 1}
             onCorrect={(employee, d) => setCorrecting({ employee, day: d })}
           />
         )) : <section className={`${cardClass} p-6 text-[13px] text-slate-500`}>Nobody matches these filters.</section>
@@ -558,7 +611,7 @@ const TargetsView = ({ onToast }) => {
 
   return (
     <form onSubmit={save} className={cardClass}>
-      <SectionHeader icon={ClipboardCheck} tone="blue" title="Daily report targets" subtitle="Expected activity per day. A segment's own targets replace the all-segments ones; blank means no target." />
+      <SectionHeader icon={ClipboardCheck} tone="blue" title="Daily activity targets" subtitle="How much of each activity is expected per day (not the monthly targets on the Targets page). A segment's own targets replace the all-segments ones; blank means no target." />
       <div className="flex flex-wrap items-end gap-3 px-5 pt-4">
         <label className="block">
           <span className="text-[12px] font-semibold text-slate-600">Report form</span>
@@ -606,8 +659,10 @@ const DailyReportsHub = () => {
     if (role !== "ADMIN") list.push({ id: "today", label: "Today's report" });
     list.push({ id: "history", label: isManager ? "History & downloads" : "My history" });
     if (isManager) list.push({ id: "team", label: "Team status" });
-    if (isManager) list.push({ id: "response", label: "Lead response time" });
-    if (isManager) list.push({ id: "targets", label: "Targets" });
+    // Lead response time moved to Reports (change request 4): it is worked out
+    // from leads, not entered by anyone. These targets are expected daily
+    // activity, not the monthly targets on the Targets page.
+    if (isManager) list.push({ id: "targets", label: "Daily activity targets" });
     return list;
   }, [role, isManager]);
   const [tab, setTab] = useState(() => (fromCheckout || role !== "ADMIN" ? "today" : "history"));
@@ -622,10 +677,14 @@ const DailyReportsHub = () => {
         {tabs.map((t) => <TabButton key={t.id} active={active === t.id} onClick={() => setTab(t.id)}>{t.label}</TabButton>)}
         {active === "today" ? <Link to="/attendance" className="ml-auto text-[12.5px] font-semibold text-blue-700 hover:underline">Attendance</Link> : null}
       </Tabs>
+      {/* Change request 4: what this section is, and where the rest lives. */}
+      <p className="px-1 text-[12.5px] text-slate-500">
+        What each person did today, in their own entries: calls, follow-ups, meetings, site visits, deals and cabins closed.
+        {isManager ? <> Results against targets, tasks and attendance are in <Link to="/reports" className="font-semibold text-blue-700 hover:underline">Reports</Link>.</> : null}
+      </p>
       {active === "today" ? <TodayReport onToast={onToast} fromCheckout={fromCheckout} /> : null}
       {active === "history" ? <HistoryView isManager={isManager} onToast={onToast} /> : null}
       {active === "team" ? <TeamStatus onToast={onToast} /> : null}
-      {active === "response" ? <LeadResponseReport onToast={onToast} /> : null}
       {active === "targets" ? <TargetsView onToast={onToast} /> : null}
     </div>
   );

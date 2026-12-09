@@ -20,7 +20,8 @@ const daysAgo = (days: number) => {
 };
 
 /* Design 30 - funnel, KPIs, leads by source, plus the web's executive table and lost reasons. Web: IntelligenceReports. */
-export const ReportsScreen = () => {
+// topSlot: the Reports screen's Team / Sales switch (ReportsHubScreen, change request 4).
+export const ReportsScreen = ({ topSlot = null }: { topSlot?: React.ReactNode } = {}) => {
   const navigation = useNavigation();
   const { colors } = useTheme();
   const [range, setRange] = useState<RangeKey>("MONTH");
@@ -76,8 +77,11 @@ export const ReportsScreen = () => {
     </>
   );
 
-  if (loading) return <Loading label="Crunching your leads…" />;
-  if (error || !report) return <ErrorState message={error || "Couldn't build the report."} onRetry={refresh} />;
+  if (loading) return topSlot ? <Body>{topSlot}<Loading label="Crunching your leads…" /></Body> : <Loading label="Crunching your leads…" />;
+  if (error || !report) {
+    const failed = <ErrorState message={error || "Couldn't build the report."} onRetry={refresh} />;
+    return topSlot ? <Body>{topSlot}{failed}</Body> : failed;
+  }
 
   const s = report.summary;
   const p = report.previous;
@@ -98,6 +102,7 @@ export const ReportsScreen = () => {
   const monthMax = Math.max(1, ...report.monthly.map((row) => row.leads));
   return (
     <Body refreshing={refreshing} onRefresh={refresh}>
+      {topSlot}
       {segments}
       {exportError ? (
         <Text variant="small" color="danger">

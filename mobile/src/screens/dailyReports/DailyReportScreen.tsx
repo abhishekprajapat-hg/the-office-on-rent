@@ -84,6 +84,8 @@ export const DailyReportScreen = () => {
   return (
     <Body onRefresh={refresh} refreshing={refreshing}>
       {teamLink}
+      {/* Change request 4: Daily Reports is what you did today; Reports is management's results. */}
+      <Text variant="small" color="muted">Your activity today: calls, follow-ups, meetings, site visits, deals and cabins closed.</Text>
       <Card>
         <View style={styles.head}>
           <View style={styles.flex}>

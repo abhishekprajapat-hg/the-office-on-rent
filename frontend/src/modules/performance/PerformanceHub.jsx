@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Award, Gauge, Info, Loader2, RefreshCw, Search, TrendingDown, Users } from "lucide-react";
 import { usePermissions } from "../../context/usePermissions";
 import { getMyPerformance, getTeamPerformance, getUserPerformance } from "../../services/performanceService";
@@ -7,7 +7,6 @@ import { toErrorMessage } from "../../utils/errorMessage";
 import ToastNotice from "../../components/ui/ToastNotice";
 import AvatarFace from "../../components/ui/AvatarFace";
 import Modal from "../../components/ui/Modal";
-import { TabButton, Tabs } from "../../components/ui/Tabs";
 import { cardClass, fieldClass, secondaryButtonClass, SectionHeader, StatCard } from "../salary/salaryUi";
 import { avatarTone, currentMonthKey, formatMonthLabel, getInitials } from "../salary/salaryFormat";
 import PerformanceBreakdown, { GradeChip, ScoreBar } from "./PerformanceBreakdown";
@@ -152,7 +151,8 @@ const SORTS = {
   name: (left, right) => String(left.user.name).localeCompare(String(right.user.name)),
 };
 
-const TeamPerformance = ({ month, setMonth, onError }) => {
+// Shown on the Reports page (Reports -> Team performance) since change request 4.
+export const TeamPerformance = ({ month, setMonth, onError }) => {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -272,21 +272,14 @@ const TeamPerformance = ({ month, setMonth, onError }) => {
 /* ------------------------------------------------------------- page -- */
 
 /*
- * Performance: everybody sees their own score; admins and managers also see
- * their team's. An admin keeps no attendance or targets, so has no score.
+ * Performance: each person's own monthly score. The team view moved to Reports
+ * -> Team performance (change request 4: Reports is where management reads
+ * results). An admin keeps no attendance or targets, so has no score of their
+ * own and is sent straight to the team view.
  */
 export default function PerformanceHub() {
   const { role: contextRole } = usePermissions();
   const role = String(contextRole || readStoredRole()).toUpperCase();
-
-  const tabs = useMemo(() => {
-    if (role === "ADMIN") return [{ id: "team", label: "Team performance" }];
-    if (role === "MANAGER") return [{ id: "team", label: "Team performance" }, { id: "mine", label: "My performance" }];
-    return [{ id: "mine", label: "My performance" }];
-  }, [role]);
-
-  const [selectedTab, setSelectedTab] = useState("");
-  const tab = tabs.some((entry) => entry.id === selectedTab) ? selectedTab : tabs[0].id;
   const [month, setMonth] = useState(currentMonthKey());
   const [error, setError] = useState("");
   const showError = useCallback((message) => setError(message), []);
@@ -297,19 +290,18 @@ export default function PerformanceHub() {
     return () => clearTimeout(timer);
   }, [error]);
 
+  if (role === "ADMIN") return <Navigate to="/reports?tab=team" replace />;
+
   return (
     // ui-page-shell is what scrolls inside the workspace.
     <div className="ui-page-shell custom-scrollbar space-y-4 bg-slate-50/70 text-slate-900">
       <ToastNotice message={error} type="error" />
-      {tabs.length > 1 ? (
-        <Tabs>
-          {tabs.map((entry) => (
-            <TabButton key={entry.id} active={tab === entry.id} onClick={() => setSelectedTab(entry.id)}>{entry.label}</TabButton>
-          ))}
-        </Tabs>
+      {role === "MANAGER" ? (
+        <p className="px-1 text-[12.5px] text-slate-500">
+          Your own score. Your team's scores are in <Link to="/reports?tab=team" className="font-semibold text-blue-700 hover:underline">Reports → Team performance</Link>.
+        </p>
       ) : null}
-      {tab === "team" ? <TeamPerformance month={month} setMonth={setMonth} onError={showError} /> : null}
-      {tab === "mine" ? <MyPerformance month={month} setMonth={setMonth} onError={showError} /> : null}
+      <MyPerformance month={month} setMonth={setMonth} onError={showError} />
     </div>
   );
 }

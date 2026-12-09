@@ -43,7 +43,7 @@ import { PropertyActivityScreen } from "../screens/inventory/PropertyActivityScr
 import { MyRequestsScreen } from "../screens/inventory/MyRequestsScreen";
 import { FinanceScreen } from "../screens/finance/FinanceScreen";
 import { RecordPaymentScreen } from "../screens/finance/RecordPaymentScreen";
-import { ReportsScreen } from "../screens/reports/ReportsScreen";
+import { ReportsHubScreen } from "../screens/reports/ReportsHubScreen";
 import { LeaderboardScreen } from "../screens/leaderboard/LeaderboardScreen";
 import { TargetsScreen } from "../screens/leaderboard/TargetsScreen";
 import { FieldOpsScreen } from "../screens/field/FieldOpsScreen";
@@ -209,7 +209,7 @@ export const RootNavigator = () => {
                 <Stack.Screen name="EnterpriseParty" component={EnterprisePartyScreen} options={{ title: "" }} />
               </>
             ) : null}
-            {isManagement(user.role) ? <Stack.Screen name="TeamReports" component={TeamReportsScreen} options={{ title: "Team reports" }} /> : null}
+            {isManagement(user.role) ? <Stack.Screen name="TeamReports" component={TeamReportsScreen} options={{ title: "Team daily reports" }} /> : null}
             {isManagement(user.role) ? <Stack.Screen name="DailyReportDetail" component={DailyReportDetailScreen} options={{ title: "Report" }} /> : null}
             {allowed("attendance") ? <Stack.Screen name="Leave" component={LeaveScreen} options={{ title: "Leave" }} /> : null}
             {action("leads", "edit") || action("my_leads", "edit") ? <Stack.Screen name="EditLead" component={EditLeadScreen} options={{ title: "Edit lead", presentation: "modal" }} /> : null}
@@ -270,7 +270,7 @@ export const RootNavigator = () => {
             ) : null}
             {allowed("finance") ? <Stack.Screen name="Finance" component={FinanceScreen} options={{ title: "Finance" }} /> : null}
             {allowed("finance") ? <Stack.Screen name="Revenue" component={RevenueScreen} options={{ title: "Revenue" }} /> : null}
-            {allowed("reports") ? <Stack.Screen name="Reports" component={ReportsScreen} options={{ title: "Reports" }} /> : null}
+            {allowed("reports") ? <Stack.Screen name="Reports" component={ReportsHubScreen} options={{ title: "Reports" }} /> : null}
             {allowed("leaderboard") ? <Stack.Screen name="Leaderboard" component={LeaderboardScreen} options={{ headerShown: false }} /> : null}
             {allowed("targets") ? <Stack.Screen name="Targets" component={TargetsScreen} options={{ title: "Targets" }} /> : null}
             {allowed("field_ops") ? <Stack.Screen name="FieldOps" component={FieldOpsScreen} options={{ headerShown: false }} /> : null}

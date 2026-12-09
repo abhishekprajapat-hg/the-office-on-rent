@@ -85,7 +85,8 @@ const Projects = lazy(() => import("./modules/inventory/Projects"));
 const ProjectDetails = lazy(() => import("./modules/inventory/ProjectDetails"));
 const FinancialCore = lazy(() => import("./modules/finance/FinancialCore"));
 const FieldOps = lazy(() => import("./modules/field/FieldOps"));
-const IntelligenceReports = lazy(() => import("./modules/reports/IntelligenceReports"));
+// Reports: team performance, sales analytics, lead response time (change request 4).
+const ReportsHub = lazy(() => import("./modules/reports/ReportsHub"));
 const RoleLeaderboard = lazy(() => import("./modules/reports/RoleLeaderboard"));
 const MasterSchedule = lazy(() => import("./modules/calendar/MasterSchedule"));
 const AttendanceHub = lazy(() => import("./modules/attendance/AttendanceHub"));
@@ -283,8 +284,8 @@ const resolvePageHeader = (pathname, userRole) => {
 
   if (pathname.startsWith("/reports")) {
     return {
-      title: "Reports Command Center",
-      subtitle: "Funnel analytics, team performance and business intelligence",
+      title: "Reports",
+      subtitle: "Management reporting: results against targets, tasks, attendance and sales",
       scopeLabel: "Reports",
     };
   }
@@ -316,7 +317,7 @@ const resolvePageHeader = (pathname, userRole) => {
   if (pathname.startsWith("/daily-reports")) {
     return {
       title: "Daily Reports",
-      subtitle: "Today's report, history and downloads",
+      subtitle: "The activity each person enters every day: calls, follow-ups, meetings, visits, closures",
       scopeLabel: "Daily Reports",
     };
   }
@@ -324,7 +325,7 @@ const resolvePageHeader = (pathname, userRole) => {
   if (pathname.startsWith("/performance")) {
     return {
       title: "Performance",
-      subtitle: "Scores from attendance, tasks and sales",
+      subtitle: "Your monthly score from targets, tasks and attendance",
       scopeLabel: "Performance",
     };
   }
@@ -875,7 +876,7 @@ export default function App() {
       />
       <Route
         path="/reports"
-        element={withPageAccess("reports", <IntelligenceReports />, ["ADMIN", "MANAGER"])}
+        element={withPageAccess("reports", <ReportsHub />, ["ADMIN", "MANAGER"])}
       />
       <Route
         path="/leaderboard"

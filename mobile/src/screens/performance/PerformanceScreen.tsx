@@ -10,7 +10,7 @@ import { isManagement, roleLabel } from "../../lib/roles";
 import { useQuery } from "../../lib/useQuery";
 import { useTheme } from "../../theme/ThemeProvider";
 import type { Tone } from "../../theme/tokens";
-import { Avatar, Badge, Body, Card, EmptyState, ErrorState, FactRow, GroupLabel, Icon, ListCard, Loading, ProgressBar, Ring, Segmented, Text } from "../../ui";
+import { Avatar, Badge, Body, Card, EmptyState, ErrorState, FactRow, GroupLabel, Icon, ListCard, Loading, ProgressBar, Ring, Text } from "../../ui";
 
 // Grade bands (21 Oct 2026) - keep in step with backend services/performance.calc.js.
 const GRADE_TONE: Record<string, Tone> = {
@@ -72,24 +72,19 @@ const describePart = (key: string, part: PerformancePart): [string, string][] =>
 };
 
 /* Design 14: score ring, how it's scored, last 5 months. Web: modules/performance. */
+/*
+ * Own score only (change request 4): the team view lives in Reports -> Team
+ * performance. An admin has no score of their own, so if they land here they
+ * get the team view rather than an empty page.
+ */
 export const PerformanceScreen = () => {
   const user = useUser();
   const manager = isManagement(user.role);
-  const scored = user.role !== "ADMIN";
-  const [tab, setTab] = useState<"mine" | "team">(scored ? "mine" : "team");
+  if (user.role === "ADMIN") return <Body><TeamPerformance /></Body>;
   return (
     <Body>
-      {manager && scored ? (
-        <Segmented
-          options={[
-            { key: "mine", label: "Mine" },
-            { key: "team", label: "Team" },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-      ) : null}
-      {tab === "mine" ? <Mine /> : <Team />}
+      {manager ? <Text variant="small" color="muted">Your own score. Your team's scores are in Reports → Team performance.</Text> : null}
+      <Mine />
     </Body>
   );
 };
@@ -208,7 +203,8 @@ const Mine = ({ userId }: { userId?: string }) => {
   );
 };
 
-const Team = () => {
+// Also shown on the Reports screen (Reports -> Team performance).
+export const TeamPerformance = () => {
   const navigation = useNavigation();
   const { colors } = useTheme();
   const month = monthKeyOf();
