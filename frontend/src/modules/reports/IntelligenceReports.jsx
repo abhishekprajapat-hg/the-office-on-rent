@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import ToastNotice from "../../components/ui/ToastNotice";
-import { getAllLeads } from "../../services/leadService";
+import { getAllLeads, truncatedLeadsMessage } from "../../services/leadService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import AvatarFace from "../../components/ui/AvatarFace";
 
@@ -114,7 +114,7 @@ const resolveRangeBounds = ({ rangeKey, customRange, offset = 0 }) => {
 
 const getLeadRangeDate = (lead) => {
   const status = String(lead?.status || "").toUpperCase();
-  if (status === "CLOSED" || status === "LOST" || status === "INVALID") {
+  if (status === "CLOSED" || status === "LOST" || status === "INVALID" || status === "REQUIREMENT_FULFILLED") {
     return toDate(lead?.updatedAt || lead?.createdAt);
   }
   return toDate(lead?.createdAt);
@@ -223,7 +223,8 @@ const buildSummary = (leadRows) => {
   };
 };
 
-const IntelligenceReports = () => {
+// topSlot: the Reports page's tabs, drawn inside this page's own shell (change request 4).
+const IntelligenceReports = ({ topSlot = null }) => {
   const [rangeKey, setRangeKey] = useState("THIS_MONTH");
   const [customRange, setCustomRange] = useState(() => {
     const now = new Date();
@@ -250,6 +251,7 @@ const IntelligenceReports = () => {
       setError("");
       const leadRows = await getAllLeads();
       setLeads(Array.isArray(leadRows) ? leadRows : []);
+      if (leadRows?.truncated) setError(truncatedLeadsMessage(leadRows));
     } catch (fetchError) {
       setError(toErrorMessage(fetchError, "Failed to load reports"));
       setLeads([]);
@@ -426,9 +428,12 @@ const IntelligenceReports = () => {
 
   if (loading) {
     return (
-      <div className="ui-page-shell custom-scrollbar flex items-center justify-center gap-2 text-slate-500">
-        <RefreshCw size={18} className="animate-spin" />
-        Loading reports...
+      <div className="ui-page-shell custom-scrollbar text-slate-500">
+        {topSlot ? <div className="mb-4">{topSlot}</div> : null}
+        <div className="flex items-center justify-center gap-2 py-16">
+          <RefreshCw size={18} className="animate-spin" />
+          Loading reports...
+        </div>
       </div>
     );
   }
@@ -436,6 +441,7 @@ const IntelligenceReports = () => {
   return (
     <div className="reports-doc-screen ui-page-shell custom-scrollbar">
       <ToastNotice message={error} type="error" />
+      {topSlot ? <div className="mb-4">{topSlot}</div> : null}
 
       <section className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
         <strong>{transferredLeadCount} transferred leads</strong> in this period. Transfer history is retained separately from the current lead stage.

@@ -6,6 +6,7 @@ import { getLeadSummary } from "../../services/leadService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import ToastNotice from "../../components/ui/ToastNotice";
 import HomeStatusStrip from "../../components/dashboard/HomeStatusStrip";
+import { groupStatusCounts } from "../../components/crm/leadStatusSteps";
 
 /*
  * Admin / manager home in the CRM Web Glass design: alert cards, greeting,
@@ -22,11 +23,11 @@ const TN = {
   bad: ["var(--g-bad)", "var(--g-bads)"],
   vio: ["var(--g-vio)", "var(--g-vios)"],
 };
-const STAGES = [
-  ["NEW", "New", ListTodo, "blue"], ["CONTACTED", "Contacted", Phone, "blue"],
-  ["INTERESTED", "Interested", Heart, "ok"], ["SITE_VISIT", "Visit", Navigation, "warn"],
-  ["REQUESTED", "Requested", Activity, "bad"], ["CLOSED", "Closed", CheckCircle2, "ok"],
-];
+// Change request 7: every status belongs to one stage (leadStatusSteps.js), so the stages add up to the total.
+const STAGE_LOOK = {
+  NEW: [ListTodo, "blue"], CONTACTED: [Phone, "blue"], INTERESTED: [Heart, "ok"], SITE_VISIT: [Navigation, "warn"],
+  REQUESTED: [Activity, "bad"], CLOSED: [CheckCircle2, "ok"], OTHER: [Activity, "vio"],
+};
 const money = (v) => Number(v) >= 100000 ? `₹${(Number(v) / 100000).toFixed(1)} L` : `₹${Number(v || 0).toLocaleString("en-IN")}`;
 const dateOf = (v) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
 const initials = (name = "") => name.split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase() || "NA";
@@ -146,7 +147,7 @@ const ManagerDashboard = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [summary, setSummary] = useState(null), [lists, setLists] = useState({ follow: [], upcoming: [], recent: [] });
-  const [inventoryCounts, setInventoryCounts] = useState({ total: 0, available: 0, blocked: 0, sold: 0 }), [users, setUsers] = useState([]);
+  const [inventoryCounts, setInventoryCounts] = useState({ total: 0, available: 0, blocked: 0, sold: 0, unavailable: 0 }), [users, setUsers] = useState([]);
   const [untouched, setUntouched] = useState(null);
   const [range, setRange] = useState("6M");
   const user = useMemo(() => { try { return JSON.parse(localStorage.getItem("user") || "null"); } catch { return null; } }, []);
@@ -158,15 +159,16 @@ const ManagerDashboard = () => {
     Promise.all([
       getLeadSummary(),
       list({ followUpFrom: start.toISOString(), followUpTo: end.toISOString(), sortBy: "nextFollowUp", limit: 4 }),
-      list({ followUpFrom: now.toISOString(), sortBy: "nextFollowUp", limit: 3 }),
+      // Site visits only: a visit is a lead in "Visit scheduled" whose follow-up time is the visit.
+      list({ status: "SITE_VISIT_SCHEDULED", followUpFrom: now.toISOString(), sortBy: "nextFollowUp", limit: 3 }),
       list({ sortBy: "-updatedAt", limit: 4 }),
-      Promise.all([countInventory(), countInventory("Available"), countInventory("Blocked"), countInventory("Sold")]),
+      Promise.all([countInventory(), countInventory("Available"), countInventory("Blocked"), countInventory("Sold"), countInventory("Unavailable")]),
       api.get("/users", { params: { pagination: "false", fields: "_id,name,role,isActive" } }),
-    ]).then(([leadSummary, follow, upcoming, recent, [total, available, blocked, sold], usersRes]) => {
+    ]).then(([leadSummary, follow, upcoming, recent, [total, available, blocked, sold, unavailable], usersRes]) => {
       if (!live) return;
       setSummary(leadSummary);
       setLists({ follow, upcoming, recent });
-      setInventoryCounts({ total, available, blocked, sold });
+      setInventoryCounts({ total, available, blocked, sold, unavailable });
       setUsers(usersRes.data?.users || []);
     }).catch((e) => live && setError(toErrorMessage(e, "Failed to load dashboard"))).finally(() => live && setLoading(false));
     // For the empty follow-ups card ("N untouched leads are waiting...").
@@ -176,13 +178,13 @@ const ManagerDashboard = () => {
     return () => { live = false; };
   }, []);
   const d = useMemo(() => {
-    const { total, available, blocked, sold } = inventoryCounts;
+    const { total, available, blocked, sold, unavailable } = inventoryCounts;
     const byStatus = summary?.byStatus || {}, monthly = Array.isArray(summary?.monthly) ? summary.monthly : [];
     const thisMonth = monthly[monthly.length - 1] || null, thisYear = thisMonth?.year;
     const withWhen = (rows) => rows.map((x) => ({ ...x, when: dateOf(x.nextFollowUp) })).filter((x) => x.when);
-    const stages = STAGES.map(([key, label, icon, tone]) => ({ key, label, icon, tone, value: Number(byStatus[key] || 0) }));
+    const stages = groupStatusCounts(byStatus).map((stage) => ({ key: stage.key, label: stage.label, icon: STAGE_LOOK[stage.key][0], tone: STAGE_LOOK[stage.key][1], value: stage.count }));
     return {
-      total, available, blocked, occupied: sold, occupancy: total ? Math.round(sold / total * 100) : 0,
+      total, available, blocked, unavailable, occupied: sold, occupancy: total ? Math.round(sold / total * 100) : 0,
       leadTotal: Number(summary?.total || 0), closedCount: Number(summary?.closed || 0), openCount: Number(summary?.open || 0),
       revenue: Number(thisMonth?.revenue || 0),
       trend6: monthly.slice(-6), trend12: monthly.slice(-12), yearRevenue: monthly.filter((m) => m.year === thisYear),
@@ -198,7 +200,8 @@ const ManagerDashboard = () => {
 
   // Donut: r=46 circle, round caps, a small gap between segments.
   const C = 2 * Math.PI * 46;
-  const segments = [["Available", d.available, "var(--g-ok)"], ["Occupied / sold", d.occupied, "var(--g-b)"], ["Blocked", d.blocked, "var(--g-warn)"]];
+  // All four inventory statuses, so the slices add up to the total.
+  const segments = [["Available", d.available, "var(--g-ok)"], ["Occupied / sold", d.occupied, "var(--g-b)"], ["Blocked", d.blocked, "var(--g-warn)"], ["Unavailable", d.unavailable, "var(--g-fnt)"]];
   let donutOffset = 0;
   const donut = segments.map(([label, value, color]) => {
     const len = d.total ? (value / d.total) * C : 0;
@@ -208,8 +211,9 @@ const ManagerDashboard = () => {
   });
 
   const kpis = [
-    ["Total properties", d.total, "Active in portfolio", Building2, "vio", "/inventory"],
-    ["Total clients", d.closedCount, "Closed deals", Users, "blue", "/coworking/clients"],
+    ["Total properties", d.total, "All properties on file", Building2, "vio", "/inventory"],
+    // Was "Total clients", but it has always counted closed deals (decision 9 Dec 2026).
+    ["Deals closed", d.closedCount, "Leads in Closed status", Users, "blue", "/leads?status=CLOSED"],
     ["Current occupancy", `${d.occupancy}%`, `${d.occupied} / ${d.total || 0} units occupied`, PieChart, "vio", "/inventory"],
     ["Open leads", d.openCount, `${d.stages.find((x) => x.key === "INTERESTED")?.value || 0} interested`, Activity, "bad", "/leads"],
     ["Monthly revenue", money(d.revenue), "Brokerage received this month", IndianRupee, "ok", "/finance"],
@@ -342,7 +346,7 @@ const ManagerDashboard = () => {
                 <button key={lead._id} type="button" onClick={() => navigate(`/leads/${lead._id}`)} className="flex w-full items-start gap-3 py-2.5 text-left" style={i ? { borderTop: "1px solid var(--g-div)" } : undefined}>
                   <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: "var(--g-b)" }} />
                   <span className="min-w-0 flex-1">
-                    <b className="block truncate text-[13px] font-bold capitalize">{i ? String(lead.status || "").replace(/_/g, " ").toLowerCase() : "Lead updated"}</b>
+                    <b className="block truncate text-[13px] font-bold capitalize">{String(lead.status || "updated").replace(/_/g, " ").toLowerCase()}</b>
                     <small className="block truncate text-[11.5px]" style={MUT}>{lead.name || lead.phone}</small>
                   </span>
                   <time className="text-[11.5px] font-semibold" style={MUT}>{dateOf(lead.updatedAt)?.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</time>

@@ -1,7 +1,9 @@
-const CLOSED_STATUSES = new Set(["CLOSED", "LOST", "INVALID"]);
+import { dashboardStageOf } from "../../components/crm/leadStatusSteps";
+
+const CLOSED_STATUSES = new Set(["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"]);
 const VISIT_STATUSES = new Set(["SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE"]);
 const NEGOTIATION_STATUSES = new Set(["INTERESTED", "REQUESTED"]);
-const CONTACTED_STATUSES = new Set(["CONTACTED", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_3", "NPC_1", "NPC_2", "NPC_3"]);
+const FIELD_STAGE = { NEW: "created", CONTACTED: "contacted", INTERESTED: "interested", SITE_VISIT: "interested", REQUESTED: "interested", CLOSED: "closed", OTHER: "lost" };
 
 export const normalizeLeadStatus = (value) => String(value || "").trim().toUpperCase();
 
@@ -63,11 +65,9 @@ export const buildWeeklyPipeline = (leads = [], weekCount = 8, now = new Date())
     const index = Math.floor((startOfWeek(created).getTime() - firstWeek.getTime()) / (7 * 24 * 60 * 60 * 1000));
     const week = weeks[index];
     if (!week) continue;
-    const status = normalizeLeadStatus(lead?.status);
-    const stage = status === "CLOSED" ? "closed"
-      : status === "LOST" ? "lost"
-        : NEGOTIATION_STATUSES.has(status) || VISIT_STATUSES.has(status) ? "interested"
-          : CONTACTED_STATUSES.has(status) ? "contacted" : "created";
+    // Change request 7: the shared stage map puts every status somewhere
+    // (Qualified, Visit scheduled, NPC... used to fall into "Created").
+    const stage = FIELD_STAGE[dashboardStageOf(lead?.status)] || "created";
     week[stage] += 1;
     week.total += 1;
   }

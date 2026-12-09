@@ -1,3 +1,4 @@
+import { countByStage } from "../../lib/leadStatus";
 import React, { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import * as Location from "expo-location";
@@ -439,7 +440,8 @@ export const SalesHome = ({ partner }: { partner?: boolean }) => {
           unit: "open leads",
           bar: [
             { label: "New", value: s.byStatus?.NEW || 0, color: HERO.white },
-            { label: "Interested", value: s.byStatus?.INTERESTED || 0, color: HERO.sky },
+            // Whole stage (Qualified, Interested, Requested), not the one status.
+            { label: "Interested", value: countByStage(s.byStatus || {}).INTERESTED, color: HERO.sky },
             { label: "Closed", value: s.closed, color: HERO.gold },
           ],
           cta: { label: "Add a lead", icon: "person-add" as const, page: leadPage, action: "create", onPress: () => navigation.navigate("AddLead") },
@@ -556,7 +558,9 @@ export const FieldHome = () => {
       .catch(() => {});
   }, []);
 
-  const visits = (data?.visits || []).filter((lead) => ["SITE_VISIT_SCHEDULED", "SITE_VISIT", "CLOSED", "INTERESTED"].includes(String(lead.status)) || lead.nextFollowUp);
+  // Change request 7: only real site visits (scheduled = still to do, Site visit = done). Any follow-up due
+  // today used to count, so ordinary call-backs showed up as visits already done.
+  const visits = (data?.visits || []).filter((lead) => ["SITE_VISIT_SCHEDULED", "SITE_VISIT"].includes(String(lead.status)));
   const done = (lead: VisitLead) => lead.status !== "SITE_VISIT_SCHEDULED";
   const left = visits.filter((lead) => !done(lead));
   const next = left[0] || null;

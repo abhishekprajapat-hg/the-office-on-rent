@@ -41,8 +41,23 @@ export const getAllLeads = async (params = {}) => {
     pageInfo = next.data?.pagination;
   }
 
+  /*
+   * Audit, change request 7 (9 Dec 2026): past MAX_LEAD_PAGES the list stops,
+   * and any page that totals these rows would undercount without a word. Mark
+   * it so those pages can say so. (Moving those totals to the server is logged
+   * in the change-request tracker.)
+   */
+  if (pageInfo?.hasNextPage) {
+    rows.truncated = true;
+    rows.totalCount = Number(pageInfo.totalCount || 0) || null;
+  }
   return rows;
 };
+
+/* The warning a page shows when its figures come from a cut-off lead list. */
+export const truncatedLeadsMessage = (rows) => (rows?.truncated
+  ? `These figures cover only the first ${rows.length.toLocaleString("en-IN")}${rows.totalCount ? ` of ${rows.totalCount.toLocaleString("en-IN")}` : ""} leads, so they are too low. Narrow the date range or filters.`
+  : "");
 
 /*
  * Exact dashboard counts, computed by the server over the same scope and
@@ -53,6 +68,12 @@ export const getAllLeads = async (params = {}) => {
 /* Per-employee lead counts across every page (Pipeline "My team" tab). */
 export const getLeadTeamSummary = async (params = {}) => {
   const res = await api.get("/leads/team-summary", { params });
+  return res.data || null;
+};
+
+/* One person's pipeline synopsis: totals, worked-on and every status. params: { from, to } (YYYY-MM-DD, India days). */
+export const getExecutiveSynopsis = async (userId, params = {}) => {
+  const res = await api.get(`/leads/team-summary/${userId}`, { params });
   return res.data || null;
 };
 

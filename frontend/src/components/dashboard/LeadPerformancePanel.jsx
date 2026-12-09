@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from "react";
+import { TERMINAL_LEAD_STATUSES, dashboardStageOf, groupStatusCounts, leadResolvedAt } from "../crm/leadStatusSteps";
 import { Activity, Gauge, Sparkles, Target, TrendingUp } from "lucide-react";
 
 const STATUS_FLOW = [
@@ -135,23 +136,44 @@ const clampPercent = (value) => {
 
 const sum = (values = []) => values.reduce((acc, value) => acc + Number(value || 0), 0);
 
-const countLeadsByStatus = (leads = []) => {
+/*
+ * Change request 7 (9 Dec 2026): counts come from the server summary when it is
+ * there (every lead, not a capped list), and every status falls in one stage
+ * (leadStatusSteps.js) - Follow-ups, Qualified, Visit scheduled and the like
+ * used to be counted nowhere. The panel's "Lost" stage holds lost, invalid and
+ * other closed-out leads.
+ */
+const PANEL_KEY = { OTHER: "LOST" };
+const countLeadsByStatus = (leads = [], summary = null) => {
   const base = STATUS_FLOW.reduce((acc, row) => {
     acc[row.key] = 0;
     return acc;
   }, {});
-
+  if (summary?.byStatus) {
+    groupStatusCounts(summary.byStatus).forEach((stage) => {
+      const key = PANEL_KEY[stage.key] || stage.key;
+      if (Object.prototype.hasOwnProperty.call(base, key)) base[key] += stage.count;
+    });
+    return base;
+  }
   leads.forEach((lead) => {
-    const key = normalizeStatus(lead?.status);
-    if (Object.prototype.hasOwnProperty.call(base, key)) {
-      base[key] += 1;
-    }
+    const stage = dashboardStageOf(lead?.status);
+    const key = PANEL_KEY[stage] || stage;
+    if (Object.prototype.hasOwnProperty.call(base, key)) base[key] += 1;
   });
-
   return base;
 };
 
-const buildWeeklyTrend = (leads = [], weekCount = 8) => {
+const isOpenLead = (lead) => !TERMINAL_LEAD_STATUSES.includes(normalizeStatus(lead?.status));
+
+/*
+ * Weekly created / closed / lost, and the open pipeline at the end of each week.
+ * `leads` must hold every lead touched since the first week (updatedFrom), and
+ * `openNow` is the exact open count now. Open at a week's end = open now, minus
+ * leads created after it that are still open, plus leads created by then that
+ * were closed out after it - so leads opened before the window count too.
+ */
+const buildWeeklyTrend = (leads = [], weekCount = 8, openNow = null) => {
   const safeWeekCount = Number.isFinite(weekCount) ? Math.max(4, Math.floor(weekCount)) : 8;
   const currentWeekStart = startOfWeek(new Date());
   const firstWeekStart = addDays(currentWeekStart, -7 * (safeWeekCount - 1));
@@ -163,15 +185,7 @@ const buildWeeklyTrend = (leads = [], weekCount = 8) => {
   const buckets = Array.from({ length: safeWeekCount }, (_, index) => {
     const start = addDays(firstWeekStart, index * 7);
     const end = addDays(start, 7);
-    return {
-      start,
-      end,
-      label: formatter.format(start),
-      created: 0,
-      closed: 0,
-      lost: 0,
-      open: 0,
-    };
+    return { start, end, label: formatter.format(start), created: 0, closed: 0, lost: 0, open: 0 };
   });
 
   const toBucketIndex = (date) => {
@@ -185,27 +199,27 @@ const buildWeeklyTrend = (leads = [], weekCount = 8) => {
 
   leads.forEach((lead) => {
     const createdIndex = toBucketIndex(lead?.createdAt);
-    if (createdIndex >= 0) {
-      buckets[createdIndex].created += 1;
-    }
-
-    const status = normalizeStatus(lead?.status);
-    const resolutionDate = lead?.closedAt || lead?.updatedAt || lead?.lastContactedAt || lead?.createdAt;
-    const resolutionIndex = toBucketIndex(resolutionDate);
-
-    if (resolutionIndex >= 0 && status === "CLOSED") {
-      buckets[resolutionIndex].closed += 1;
-    }
-
-    if (resolutionIndex >= 0 && status === "LOST") {
-      buckets[resolutionIndex].lost += 1;
+    if (createdIndex >= 0) buckets[createdIndex].created += 1;
+    const resolved = leadResolvedAt(lead);
+    const resolutionIndex = resolved ? toBucketIndex(resolved) : -1;
+    if (resolutionIndex >= 0) {
+      if (normalizeStatus(lead?.status) === "CLOSED") buckets[resolutionIndex].closed += 1;
+      else buckets[resolutionIndex].lost += 1;
     }
   });
 
-  let openCount = 0;
+  const open = Number.isFinite(Number(openNow)) && openNow !== null ? Number(openNow) : leads.filter(isOpenLead).length;
   buckets.forEach((bucket) => {
-    openCount = Math.max(openCount + bucket.created - bucket.closed - bucket.lost, 0);
-    bucket.open = openCount;
+    const end = bucket.end.getTime();
+    let value = open;
+    leads.forEach((lead) => {
+      const created = parseDate(lead?.createdAt)?.getTime();
+      if (!created) return;
+      if (created >= end && isOpenLead(lead)) value -= 1;
+      const resolved = leadResolvedAt(lead)?.getTime();
+      if (resolved && created < end && resolved >= end) value += 1;
+    });
+    bucket.open = Math.max(0, value);
   });
 
   return buckets;
@@ -288,6 +302,7 @@ const createInsight = ({ totalLeads, conversionPercent, leakagePercent, closeVel
 
 const LeadPerformancePanel = ({
   leads = [],
+  summary = null,
   theme = "light",
   title = "Performance Snapshot",
   subtitle = "Live pipeline distribution",
@@ -305,25 +320,26 @@ const LeadPerformancePanel = ({
   const [windowSize, setWindowSize] = useState(normalizedWindow);
 
   const safeLeads = useMemo(() => (Array.isArray(leads) ? leads : []), [leads]);
-  const totalLeads = safeLeads.length;
+  const totalLeads = summary ? Number(summary.total || 0) : safeLeads.length;
 
-  const statusCounts = useMemo(() => countLeadsByStatus(safeLeads), [safeLeads]);
+  const statusCounts = useMemo(() => countLeadsByStatus(safeLeads, summary), [safeLeads, summary]);
 
   const closedLeads = Number(statusCounts.CLOSED || 0);
   const lostLeads = Number(statusCounts.LOST || 0);
-  const activeLeads = Math.max(totalLeads - closedLeads - lostLeads, 0);
+  const activeLeads = summary ? Number(summary.open || 0) : Math.max(totalLeads - closedLeads - lostLeads, 0);
   const visitLeads = Number(statusCounts.SITE_VISIT || 0);
   const engagedLeads =
     Number(statusCounts.CONTACTED || 0) +
     Number(statusCounts.INTERESTED || 0) +
     Number(statusCounts.SITE_VISIT || 0) +
+    Number(statusCounts.REQUESTED || 0) +
     closedLeads;
 
   const conversionPercent = totalLeads ? Math.round((closedLeads / totalLeads) * 100) : 0;
   const leakagePercent = totalLeads ? Math.round((lostLeads / totalLeads) * 100) : 0;
   const engagementPercent = totalLeads ? Math.round((engagedLeads / totalLeads) * 100) : 0;
 
-  const weeklyTrend = useMemo(() => buildWeeklyTrend(safeLeads, windowSize), [safeLeads, windowSize]);
+  const weeklyTrend = useMemo(() => buildWeeklyTrend(safeLeads, windowSize, summary ? summary.open : null), [safeLeads, windowSize, summary]);
   const createdSeries = useMemo(
     () => weeklyTrend.map((bucket) => bucket.created),
     [weeklyTrend],

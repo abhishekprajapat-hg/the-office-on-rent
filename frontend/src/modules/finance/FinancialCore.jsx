@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { getAllLeads } from "../../services/leadService";
+import { getAllLeads, truncatedLeadsMessage } from "../../services/leadService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import RevenueCenter from "./RevenueCenter";
 import ToastNotice from "../../components/ui/ToastNotice";
@@ -435,6 +435,7 @@ const FinancialCore = () => {
       setError("");
       const rows = await getAllLeads();
       setLeads(Array.isArray(rows) ? rows : []);
+      if (rows?.truncated) setError(truncatedLeadsMessage(rows));
       setLastUpdatedAt(new Date());
     } catch (fetchError) {
       setError(toErrorMessage(fetchError, "Failed to load finance data"));

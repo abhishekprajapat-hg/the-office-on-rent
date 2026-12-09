@@ -48,10 +48,55 @@ export const statusToStep = (status) => {
       return { stepKey: "CLOSED", sideState: null };
     case "LOST":
     case "INVALID":
+    case "REQUIREMENT_FULFILLED":
     case "OWNER":
     case "BROKER":
       return { stepKey: null, sideState: key };
     default:
       return { stepKey: null, sideState: null };
   }
+};
+
+/*
+ * Homepage pipeline stages (CRM change request 7, 9 Dec 2026).
+ *
+ * The homepages used to count six exact statuses (NEW, CONTACTED, INTERESTED,
+ * SITE_VISIT, REQUESTED, CLOSED), so a lead on Follow-up 1, Qualified, Visit
+ * scheduled, NPC and so on was in no stage and the stages did not add up to the
+ * total. Every status now belongs to exactly one stage; anything unknown goes
+ * to "Lost, invalid & other", so the stages always sum to the total.
+ */
+export const DASHBOARD_STAGES = [
+  { key: "NEW", label: "New", statuses: ["NEW"] },
+  { key: "CONTACTED", label: "Contacted & follow-ups", statuses: ["CONTACTED", "FOLLOW_UP_1", "FOLLOW_UP_2", "FOLLOW_UP_3"] },
+  { key: "INTERESTED", label: "Interested & qualified", statuses: ["QUALIFIED_LEAD", "INTERESTED"] },
+  { key: "SITE_VISIT", label: "Site visit stage", statuses: ["SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE", "MISSING_IN_ACTION", "NPC_1", "NPC_2", "NPC_3"] },
+  { key: "REQUESTED", label: "Closing requested", statuses: ["REQUESTED"] },
+  { key: "CLOSED", label: "Closed", statuses: ["CLOSED"] },
+  { key: "OTHER", label: "Lost, invalid & other", statuses: ["LOST", "INVALID", "REQUIREMENT_FULFILLED", "OWNER", "BROKER"] },
+];
+
+/* Same list as the server's LEAD_TERMINAL_STATUSES: a lead in one of these is no longer open. */
+export const TERMINAL_LEAD_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"];
+
+const STAGE_BY_STATUS = new Map(DASHBOARD_STAGES.flatMap((stage) => stage.statuses.map((status) => [status, stage.key])));
+
+export const dashboardStageOf = (status) => STAGE_BY_STATUS.get(normalizeStatusKey(status) || "NEW") || "OTHER";
+
+/* { STATUS: count } (e.g. the lead summary's byStatus) -> stages with counts, summing to the total. */
+export const groupStatusCounts = (byStatus = {}) => {
+  const counts = Object.fromEntries(DASHBOARD_STAGES.map((stage) => [stage.key, 0]));
+  Object.entries(byStatus || {}).forEach(([status, count]) => {
+    counts[dashboardStageOf(status)] += Number(count) || 0;
+  });
+  return DASHBOARD_STAGES.map((stage) => ({ ...stage, count: counts[stage.key] }));
+};
+
+/* When a lead stopped being open: the close date for a closed deal, else its last update. */
+export const leadResolvedAt = (lead) => {
+  const status = normalizeStatusKey(lead?.status);
+  if (!TERMINAL_LEAD_STATUSES.includes(status)) return null;
+  const raw = status === "CLOSED" ? (lead?.brokerageClosedAt || lead?.updatedAt) : lead?.updatedAt;
+  const date = raw ? new Date(raw) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
 };

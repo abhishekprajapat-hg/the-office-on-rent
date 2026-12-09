@@ -20,6 +20,7 @@ import LeadPerformancePanel from "../../components/dashboard/LeadPerformancePane
 import { getAllLeads, getLeadSummary } from "../../services/leadService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import HomeStatusStrip from "../../components/dashboard/HomeStatusStrip";
+import { groupStatusCounts } from "../../components/crm/leadStatusSteps";
 
 const getStoredUserId = () => {
   try {
@@ -32,8 +33,17 @@ const getStoredUserId = () => {
 
 // Fields the overview needs for its lists and charts; counts come from the summary.
 const DASHBOARD_LEAD_FIELDS = [
-  "_id", "name", "phone", "status", "nextFollowUp", "lastContactedAt", "createdAt", "updatedAt",
+  "_id", "name", "phone", "status", "nextFollowUp", "lastContactedAt", "createdAt", "updatedAt", "brokerageClosedAt",
 ].join(",");
+// The graph covers at most 12 weeks, so only leads touched since then are loaded
+// (change request 7: loading every lead hit the 5,000-row cap within months).
+const GRAPH_WEEKS = 12;
+const graphWindowStart = () => {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7) - 7 * (GRAPH_WEEKS - 1));
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 
 // "Qualified" is the Interested stage; anything past it counts toward conversion.
 const QUALIFIED_STATUSES = ["QUALIFIED_LEAD", "INTERESTED"];
@@ -72,6 +82,7 @@ const ExecutiveDashboard = () => {
   const [stats, setStats] = useState(EMPTY_STATS);
   const [summary, setSummary] = useState(null);
   const [leadRows, setLeadRows] = useState([]);
+  const [lists, setLists] = useState({ dueToday: [], recent: [] });
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -80,16 +91,22 @@ const ExecutiveDashboard = () => {
         const scope = currentUserId ? { assignedTo: currentUserId } : {};
         // Counts come from the server over every lead; the list (all pages)
         // only feeds the follow-up list, recent activity and the chart.
-        const [leadSummary, leads] = await Promise.all([
+        const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+        const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+        const [leadSummary, leads, dueToday, recent] = await Promise.all([
           getLeadSummary(scope),
-          getAllLeads({ ...scope, fields: DASHBOARD_LEAD_FIELDS }),
+          getAllLeads({ ...scope, fields: DASHBOARD_LEAD_FIELDS, updatedFrom: graphWindowStart() }),
+          getAllLeads({ ...scope, fields: DASHBOARD_LEAD_FIELDS, followUpFrom: todayStart.toISOString(), followUpTo: todayEnd.toISOString(), sortBy: "nextFollowUp", page: 1, limit: 4 }),
+          getAllLeads({ ...scope, fields: DASHBOARD_LEAD_FIELDS, sortBy: "-updatedAt", page: 1, limit: 4 }),
         ]);
         setSummary(leadSummary);
         setLeadRows(Array.isArray(leads) ? leads : []);
+        setLists({ dueToday: Array.isArray(dueToday) ? dueToday : [], recent: Array.isArray(recent) ? recent : [] });
         setStats(buildInsideExecutiveMetrics(leadSummary));
       } catch (error) {
         setSummary(null);
         setLeadRows([]);
+        setLists({ dueToday: [], recent: [] });
         setStats(EMPTY_STATS);
         console.error("Executive stats error:", toErrorMessage(error, "Unknown error"));
       }
@@ -100,7 +117,7 @@ const ExecutiveDashboard = () => {
 
   const renderContent = () => {
     if (activeTab === "dashboard") {
-      return <ExecutiveOverview stats={stats} summary={summary} leads={leadRows} onOpen={setActiveTab} />;
+      return <ExecutiveOverview stats={stats} summary={summary} leads={leadRows} lists={lists} onOpen={setActiveTab} />;
     }
     if (activeTab === "leads") {
       return <LeadsMatrix />;
@@ -118,7 +135,7 @@ const ExecutiveDashboard = () => {
       return <Performance />;
     }
 
-    return <ExecutiveOverview stats={stats} summary={summary} leads={leadRows} onOpen={setActiveTab} />;
+    return <ExecutiveOverview stats={stats} summary={summary} leads={leadRows} lists={lists} onOpen={setActiveTab} />;
   };
 
   return (
@@ -131,7 +148,7 @@ const ExecutiveDashboard = () => {
   );
 };
 
-const ExecutiveOverview = ({ stats, summary, leads, onOpen }) => (
+const ExecutiveOverview = ({ stats, summary, leads, lists, onOpen }) => (
   <div className="dashboard-doc-screen h-full overflow-y-auto custom-scrollbar px-4 py-6 sm:px-6 lg:px-8">
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
       <StatCard
@@ -178,11 +195,12 @@ const ExecutiveOverview = ({ stats, summary, leads, onOpen }) => (
       />
     </div>
 
-    <ExecutiveCommandSnapshot leads={leads} summary={summary} onOpen={onOpen} />
+    <ExecutiveCommandSnapshot lists={lists} summary={summary} onOpen={onOpen} />
 
     <div className="ui-soft-panel mt-6 p-3 sm:p-4">
       <LeadPerformancePanel
         leads={leads}
+        summary={summary}
         theme="light"
         accent="emerald"
         title="Role Performance Graph"
@@ -225,52 +243,22 @@ const ExecutiveOverview = ({ stats, summary, leads, onOpen }) => (
   </div>
 );
 
-const ExecutiveCommandSnapshot = ({ leads, summary, onOpen }) => {
+const ExecutiveCommandSnapshot = ({ lists = { dueToday: [], recent: [] }, summary, onOpen }) => {
+  // Lists come straight from the server (today's follow-ups, latest updates);
+  // the funnel groups every status into a stage, so it adds up to the total.
   const snapshot = useMemo(() => {
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date(now);
-    todayEnd.setHours(23, 59, 59, 999);
-
     const toDate = (value) => {
       if (!value) return null;
       const parsed = new Date(value);
       return Number.isNaN(parsed.getTime()) ? null : parsed;
     };
-
-    const dueToday = leads
+    const dueToday = (lists.dueToday || [])
       .map((lead) => ({ ...lead, followUpAt: toDate(lead.nextFollowUp) }))
-      .filter((lead) => lead.followUpAt && lead.followUpAt >= todayStart && lead.followUpAt <= todayEnd)
-      .sort((left, right) => left.followUpAt - right.followUpAt)
-      .slice(0, 4);
-
-    const stages = [
-      "NEW",
-      "CONTACTED",
-      "INTERESTED",
-      "SITE_VISIT",
-      "REQUESTED",
-      "CLOSED",
-    ];
-    const funnel = stages.map((stage) => ({
-      stage,
-      count: summary?.byStatus
-        ? Number(summary.byStatus[stage] || 0)
-        : leads.filter((lead) => String(lead.status || "") === stage).length,
-    }));
-    const funnelTotal = summary ? Number(summary.total || 0) : leads.length;
-
-    const recent = [...leads]
-      .sort((left, right) => {
-        const leftDate = toDate(left.updatedAt || left.createdAt)?.getTime() || 0;
-        const rightDate = toDate(right.updatedAt || right.createdAt)?.getTime() || 0;
-        return rightDate - leftDate;
-      })
-      .slice(0, 4);
-
-    return { dueToday, funnel, funnelTotal, recent, followUpsToday: summary ? Number(summary.followUpsToday || 0) : dueToday.length };
-  }, [leads, summary]);
+      .filter((lead) => lead.followUpAt);
+    const funnel = groupStatusCounts(summary?.byStatus || {}).map((stage) => ({ stage: stage.label, count: stage.count }));
+    const funnelTotal = Number(summary?.total || 0);
+    return { dueToday, funnel, funnelTotal, recent: lists.recent || [], followUpsToday: Number(summary?.followUpsToday || 0) };
+  }, [lists, summary]);
 
   return (
     <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-3">

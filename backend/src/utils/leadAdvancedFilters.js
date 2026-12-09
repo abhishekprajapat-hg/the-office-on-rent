@@ -35,7 +35,8 @@ const applyLeadAdvancedFilters = (query, values = {}) => {
       ...(max !== null ? [{ $lte: [low, max] }] : []),
     ] } });
   }
-  for (const [fromKey, toKey, field] of [["createdFrom", "createdTo", "createdAt"], ["followUpDateFrom", "followUpDateTo", "nextFollowUp"]]) {
+  // updatedFrom/To (9 Dec 2026): lets a homepage load only the weeks it charts.
+  for (const [fromKey, toKey, field] of [["createdFrom", "createdTo", "createdAt"], ["followUpDateFrom", "followUpDateTo", "nextFollowUp"], ["updatedFrom", "updatedTo", "updatedAt"]]) {
     const range = {};
     for (const [key, operator, time] of [[fromKey, "$gte", "00:00:00.000"], [toKey, "$lte", "23:59:59.999"]]) {
       const value = text(key);

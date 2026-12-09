@@ -11,6 +11,7 @@ const { createHttpError } = require("../utils/httpError");
 const { hasUnpaidPartialCollection, shouldClearTerminalFollowUp } = require("../utils/leadFollowUp");
 const { LEGACY_LEAD_STATUSES } = require("../utils/legacyLeadStatuses");
 const { resolveAccessProfile } = require("../services/access.service");
+const { isSalesEligible, notSalesMessage, salesEligibleIdSet } = require("../services/salesEligibility.service");
 const CrmContact = require("../models/CrmContact");
 const { findBrokerByPhone, recordBlockedLead, normalizePhone } = require("../services/crmContact.service");
 const { isDeepStrictEqual } = require("util");
@@ -22,7 +23,6 @@ const {
   EXECUTIVE_ROLES,
   LEAD_OWNER_ROLES,
   MANAGEMENT_ROLES,
-  MANUAL_LEAD_TRANSFER_TARGET_ROLES,
   isManagementRole,
 } = require("../constants/role.constants");
 const {
@@ -222,6 +222,7 @@ const LEAD_STATUS_VALUES = Object.freeze([
   "REQUESTED",
   "CLOSED",
   "LOST",
+  "REQUIREMENT_FULFILLED",
 ]);
 const DEAL_PAYMENT_MODE_VALUES = Object.freeze([
   "UPI",
@@ -2296,7 +2297,7 @@ const validateLeadContact = ({ name, phone, email }) => {
 // Requested / Closed go through the deal approval, so only Admin and Manager may
 // add a lead straight at them - the same rule the status update applies.
 const LEAD_CREATE_MANAGER_ONLY_STATUSES = Object.freeze(["REQUESTED", "CLOSED"]);
-const LEAD_CREATE_NO_DATE_STATUSES = Object.freeze(["CLOSED", "LOST", "INVALID"]);
+const LEAD_CREATE_NO_DATE_STATUSES = Object.freeze(["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"]);
 
 exports.createLead = async (req, res) => {
   try {
@@ -2883,13 +2884,13 @@ const resolveBulkAssignmentPlan = async (req) => {
     companyId: req.user.companyId,
     isActive: true,
   })
-    .select("_id name role roleType parentId companyId isActive")
+    .select("_id name role roleType parentId companyId isActive customRoleId")
     .lean();
   if (!target) {
     throw createHttpError(400, "The selected person must be active and in your company");
   }
-  if (!MANUAL_LEAD_TRANSFER_TARGET_ROLES.includes(target.role)) {
-    throw createHttpError(400, `${target.name} does not work sales leads, so leads cannot be assigned to them`);
+  if (!(await isSalesEligible(target))) {
+    throw createHttpError(400, notSalesMessage(target.name));
   }
   return { mode: "USER", user: target };
 };
@@ -3670,7 +3671,7 @@ exports.getAllLeads = async (req, res) => {
  * counts over exactly the same scope and filters as the lead list, in the
  * database, so a dashboard figure always matches the Leads page.
  */
-const LEAD_TERMINAL_STATUSES = ["CLOSED", "LOST", "INVALID"];
+const LEAD_TERMINAL_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"];
 const LEAD_TRANSFER_ACTIONS = ["MANUAL_TRANSFER", "REASSIGNED"];
 const SUMMARY_MONTHS = 12;
 const DEFAULT_TZ_OFFSET_MINUTES = -330; // India (UTC+05:30), as Date#getTimezoneOffset reports it
@@ -3814,13 +3815,15 @@ const shapeLeadSummary = (facetRow = {}, clock, transferredOut = 0) => {
   const total = Number(totals.total || 0);
   const closed = byStatus.CLOSED || 0;
   const lost = byStatus.LOST || 0;
-  const invalid = byStatus.INVALID || 0;
   const createdMap = new Map((facetRow.createdByMonth || []).map((row) => [row._id, row]));
   const closedMap = new Map((facetRow.closedByMonth || []).map((row) => [row._id, row]));
 
+  // Open = not in a terminal status - the same rule the follow-up counts use.
+  // REQUIREMENT_FULFILLED used to be counted as open here and closed there.
+  const terminal = LEAD_TERMINAL_STATUSES.reduce((sum, status) => sum + Number(byStatus[status] || 0), 0);
   return {
     total,
-    open: Math.max(total - closed - lost - invalid, 0),
+    open: Math.max(total - terminal, 0),
     closed,
     lost,
     byStatus,
@@ -3930,6 +3933,9 @@ exports.getLeadTeamSummary = async (req, res) => {
         .lean()
       : [];
     const userById = new Map(users.map((user) => [String(user._id), user]));
+    // Leads can still sit with someone outside sales (assigned before change
+    // request 2A); they are flagged so My Team can say so instead of listing them.
+    const eligibleIds = await salesEligibleIdSet(req.user.companyId, [...byUser.keys()]);
 
     const members = [...byUser.values()]
       .map((entry) => {
@@ -3940,6 +3946,7 @@ exports.getLeadTeamSummary = async (req, res) => {
           role: user?.role || "",
           profileImageUrl: user?.profileImageUrl || "",
           isActive: user ? user.isActive !== false : false,
+          salesEligible: eligibleIds.has(entry.userId),
         };
       })
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
@@ -3950,6 +3957,161 @@ exports.getLeadTeamSummary = async (req, res) => {
       requestId: req.requestId || null,
       error: error.message,
       message: "getLeadTeamSummary failed",
+    });
+    return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : "Server error" });
+  }
+};
+
+/*
+ * GET /leads/team-summary/:userId - one person's pipeline synopsis (change
+ * request 2B, 9 Dec 2026). Opened by clicking a person on the Pipeline's My
+ * Team tab.
+ *
+ * Every lead is counted once, by where it stands now:
+ *   - "With them now": leads currently assigned to the person. With a period,
+ *     only those handed to them in it (their latest assignment, or when the
+ *     lead was created if it was theirs from the start).
+ *   - Status split: those same leads by CURRENT status, so a lead that moved
+ *     New -> Follow-up -> Interested counts once, under Interested. Every status
+ *     the CRM defines is listed, zeros included.
+ *   - "Worked on": of those, leads moved past New or with a logged call/message.
+ *   - "Passed on": leads they held that now sit with someone else (transferred
+ *     away in the period). Kept out of the status split - they are another
+ *     person's leads now - so nothing is counted twice.
+ * Scope is the caller's own lead scope, so a manager sees only what they could
+ * open in the pipeline anyway.
+ */
+const SYNOPSIS_CLOSED_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED", "OWNER", "BROKER"];
+const SYNOPSIS_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const istDayStart = (day) => new Date(`${day}T00:00:00+05:30`);
+
+exports.getExecutiveSynopsis = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!isValidObjectId(userId)) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+    const self = String(req.user._id) === String(userId);
+    if (!self && req.user.role !== USER_ROLES.ADMIN && !isManagementRole(req.user.role)) {
+      return res.status(403).json({ message: "Only admins and managers can see another person's pipeline" });
+    }
+    const scope = await buildLeadQueryForUser(req.user);
+    if (!scope) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    const person = await User.findOne({ _id: userId, companyId: req.user.companyId })
+      .select("_id name role roleType profileImageUrl isActive customRoleId companyId")
+      .lean();
+    if (!person) {
+      return res.status(404).json({ message: "Employee not found" });
+    }
+
+    const from = SYNOPSIS_DAY.test(String(req.query.from || "")) ? istDayStart(req.query.from) : null;
+    const toDay = SYNOPSIS_DAY.test(String(req.query.to || "")) ? req.query.to : null;
+    const to = toDay ? new Date(istDayStart(toDay).getTime() + 24 * 60 * 60 * 1000) : null;
+    if (from && to && from >= to) {
+      return res.status(400).json({ message: "The period's start must be before its end" });
+    }
+    const inPeriod = (field) => (from || to
+      ? [{ $match: { [field]: { ...(from ? { $gte: from } : {}), ...(to ? { $lt: to } : {}) } } }]
+      : []);
+
+    const uid = person._id;
+    const scoped = Lead.find(scope).cast(Lead);
+    const latestHistoryAt = (key) => ({
+      $max: {
+        $map: {
+          input: { $filter: { input: { $ifNull: ["$assignmentHistory", []] }, as: "h", cond: { $eq: [`$$h.${key}`, uid] } } },
+          as: "h",
+          in: "$$h.createdAt",
+        },
+      },
+    });
+    const now = new Date();
+
+    const [currentRows, passedRows] = await Promise.all([
+      Lead.aggregate([
+        { $match: { $and: [scoped, { assignedTo: uid }] } },
+        { $addFields: { _assignedAt: { $ifNull: [latestHistoryAt("toUser"), "$createdAt"] } } },
+        ...inPeriod("_assignedAt"),
+        {
+          $facet: {
+            byStatus: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+            totals: [{
+              $group: {
+                _id: null,
+                current: { $sum: 1 },
+                worked: {
+                  $sum: {
+                    $cond: [{
+                      $or: [
+                        { $ne: [{ $ifNull: ["$status", "NEW"] }, "NEW"] },
+                        { $gt: [{ $ifNull: ["$touchCount", 0] }, 0] },
+                        { $ne: [{ $ifNull: ["$lastContactedAt", null] }, null] },
+                      ],
+                    }, 1, 0],
+                  },
+                },
+                overdueFollowUps: {
+                  $sum: {
+                    $cond: [{
+                      $and: [
+                        { $ne: [{ $ifNull: ["$nextFollowUp", null] }, null] },
+                        { $lt: ["$nextFollowUp", now] },
+                        { $not: [{ $in: ["$status", SYNOPSIS_CLOSED_STATUSES] }] },
+                      ],
+                    }, 1, 0],
+                  },
+                },
+              },
+            }],
+          },
+        },
+      ]),
+      Lead.aggregate([
+        { $match: { $and: [scoped, { assignedTo: { $ne: uid } }, { "assignmentHistory.fromUser": uid }] } },
+        { $addFields: { _leftAt: latestHistoryAt("fromUser") } },
+        ...inPeriod("_leftAt"),
+        { $count: "passedOn" },
+      ]),
+    ]);
+
+    const facet = currentRows[0] || {};
+    const totals = facet.totals?.[0] || { current: 0, worked: 0, overdueFollowUps: 0 };
+    const counts = new Map((facet.byStatus || []).map((row) => [String(row._id || "NEW").toUpperCase(), Number(row.count || 0)]));
+    const configured = Lead.schema.path("status").enumValues || [];
+    // Every configured status in pipeline order, then anything unexpected still on a lead.
+    const statuses = [...configured, ...[...counts.keys()].filter((key) => !configured.includes(key))]
+      .map((status) => ({ status, count: counts.get(status) || 0 }));
+    const passedOn = Number(passedRows[0]?.passedOn || 0);
+
+    return res.json({
+      user: {
+        _id: person._id,
+        name: person.name,
+        role: person.role,
+        roleType: person.roleType || "",
+        profileImageUrl: person.profileImageUrl || "",
+        isActive: person.isActive !== false,
+        salesEligible: await isSalesEligible(person),
+      },
+      period: { from: req.query.from && from ? req.query.from : null, to: toDay },
+      totals: {
+        current: totals.current,
+        worked: totals.worked,
+        notWorked: totals.current - totals.worked,
+        overdueFollowUps: totals.overdueFollowUps,
+        passedOn,
+        handled: totals.current + passedOn,
+      },
+      statuses,
+      generatedAt: now,
+    });
+  } catch (error) {
+    logger.error({
+      requestId: req.requestId || null,
+      error: error.message,
+      message: "getExecutiveSynopsis failed",
     });
     return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : "Server error" });
   }
@@ -4086,6 +4248,9 @@ exports.assignLead = async (req, res) => {
     });
     if (!targetUser) {
       return res.status(400).json({ message: "Target user must be active and in your company" });
+    }
+    if (!(await isSalesEligible(targetUser))) {
+      return res.status(400).json({ message: notSalesMessage(targetUser.name) });
     }
 
     const topManager = await getAncestorByRoles({
