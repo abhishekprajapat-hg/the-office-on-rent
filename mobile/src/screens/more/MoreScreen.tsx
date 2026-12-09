@@ -26,7 +26,7 @@ export const MoreScreen = () => {
   const { access, refreshAccess } = useAuth();
   const navigation = useNavigation();
   const { colors, reduceMotion } = useTheme();
-  const [open, setOpen] = useState<string[]>(["WORK", "SALES"]);
+  const [open, setOpen] = useState<string[]>(["SALES", "WORK", "PERFORMANCE"]);
 
   useEffect(() => {
     AsyncStorage.getItem(OPEN_KEY)
@@ -55,9 +55,25 @@ export const MoreScreen = () => {
   const pick = (items: (Item | null | false)[]) => items.filter(Boolean) as Item[];
   const management = isManagement(role);
   const partner = role === "CHANNEL_PARTNER";
-  // Exactly the web sidebar's pages (workbenchNavigation SIDEBAR_GROUPS), same names and order.
-  // Home is the first tab. Database is added when that module reaches the app.
+  /*
+   * Same headings and order as the web sidebar (workbenchNavigation SIDEBAR_GROUPS,
+   * navigation change request 9 Dec 2026): Sales, Work, Performance, All
+   * Databases, Finance, then Enterprise Offices, Coworking and Admin. Home is the
+   * first tab. Each page appears once; the general Database joins All Databases
+   * when that module reaches the app.
+   */
   const groups: Group[] = [
+    {
+      key: "SALES",
+      label: "Sales",
+      items: pick([
+        management && allowed("leads") && { icon: "people-outline", label: "Pipeline", onPress: () => goTab("Leads") },
+        !management && (allowed("my_leads") || allowed("leads")) && { icon: "briefcase-outline", label: "My Leads", onPress: () => goTab("Leads") },
+        allowed("inventory") && { icon: "business-outline", label: "Inventory", onPress: go("Inventory") },
+        allowed("projects") && { icon: "layers-outline", label: "Projects", onPress: go("Projects") },
+        allowed("field_ops") && (management || role === "FIELD_EXECUTIVE") && { icon: "map-outline", label: "Field Ops", onPress: go("FieldOps") },
+      ]),
+    },
     {
       key: "WORK",
       label: "Work",
@@ -66,31 +82,33 @@ export const MoreScreen = () => {
         allowed("calendar") && { icon: "calendar-outline", label: "Calendar", onPress: go("Schedule") },
         allowed("attendance") && { icon: "finger-print-outline", label: "Attendance", onPress: canMarkAttendance(role) ? () => goTab("Attendance") : go("TeamAttendance") },
         allowed("salary") && { icon: "wallet-outline", label: "Salary", onPress: role === "ADMIN" ? go("TeamSalary") : go("Salary") },
-        allowed("performance") && { icon: "speedometer-outline", label: "Performance", onPress: go("Performance") },
-        !partner && { icon: "document-text-outline", label: "Daily Reports", onPress: go("DailyReport") },
       ]),
     },
     {
-      key: "SALES",
-      label: "Sales",
+      key: "PERFORMANCE",
+      label: "Performance",
       items: pick([
-        management && allowed("leads") && { icon: "people-outline", label: "Pipeline", onPress: () => goTab("Leads") },
-        !management && (allowed("my_leads") || allowed("leads")) && { icon: "briefcase-outline", label: "My Leads", onPress: () => goTab("Leads") },
-        allowed("inventory") && { icon: "business-outline", label: "Inventory", onPress: go("Inventory") },
-        allowed("inventory") && !partner && { icon: "book-outline", label: "Owner Database", onPress: () => navigation.navigate("Contacts", { kind: "OWNER" }) },
-        allowed("inventory") && !partner && { icon: "people-circle-outline", label: "Broker Database", onPress: () => navigation.navigate("Contacts", { kind: "BROKER" }) },
-        allowed("projects") && { icon: "layers-outline", label: "Projects", onPress: go("Projects") },
-        allowed("field_ops") && (management || role === "FIELD_EXECUTIVE") && { icon: "map-outline", label: "Field Ops", onPress: go("FieldOps") },
-      ]),
-    },
-    {
-      key: "BUSINESS",
-      label: "Business",
-      items: pick([
-        allowed("finance") && { icon: "pie-chart-outline", label: "Finance", onPress: go("Finance") },
+        // Own score; admins have none and read the team's in Reports.
+        allowed("performance") && role !== "ADMIN" && { icon: "speedometer-outline", label: "My Performance", onPress: go("Performance") },
         allowed("reports") && management && { icon: "stats-chart-outline", label: "Reports", onPress: go("Reports") },
+        !partner && { icon: "document-text-outline", label: "Daily Reports", onPress: go("DailyReport") },
         allowed("leaderboard") && { icon: "trophy-outline", label: "Leaderboard", onPress: go("Leaderboard") },
         allowed("targets") && { icon: "flag-outline", label: "Targets", onPress: go("Targets") },
+      ]),
+    },
+    {
+      key: "DATABASES",
+      label: "All Databases",
+      items: pick([
+        allowed("inventory") && !partner && { icon: "book-outline", label: "Owner Database", onPress: () => navigation.navigate("Contacts", { kind: "OWNER" }) },
+        allowed("inventory") && !partner && { icon: "people-circle-outline", label: "Broker Database", onPress: () => navigation.navigate("Contacts", { kind: "BROKER" }) },
+      ]),
+    },
+    {
+      key: "FINANCE",
+      label: "Finance",
+      items: pick([
+        allowed("finance") && { icon: "pie-chart-outline", label: "Finance", onPress: go("Finance") },
       ]),
     },
     {
@@ -104,9 +122,17 @@ export const MoreScreen = () => {
               { icon: "people-outline", label: "Tenants", onPress: go("EnterpriseTenants") },
               { icon: "key-outline", label: "Owners", onPress: go("EnterpriseOwners") },
               { icon: "wallet-outline", label: "Payments & dues", onPress: go("EnterprisePayments") },
-              { icon: "bar-chart-outline", label: "Reports", onPress: go("EnterpriseReports") },
+              { icon: "bar-chart-outline", label: "Office reports", onPress: go("EnterpriseReports") },
             ] as Item[])
           : []),
+      ]),
+    },
+    {
+      key: "COWORKING",
+      label: "Coworking",
+      items: pick([
+        allowed("coworking_booking") && { icon: "grid-outline", label: "Booking Board", onPress: go("Bookings") },
+        allowed("coworking_clients") && { icon: "briefcase-outline", label: "Clients", onPress: go("Clients") },
       ]),
     },
     {
@@ -117,14 +143,6 @@ export const MoreScreen = () => {
         allowed("admin_console") && management && { icon: "shield-checkmark-outline", label: "Console", onPress: go("AdminConsole") },
         allowed("admin_meta_ads") && management && { icon: "megaphone-outline", label: "Meta Ads", onPress: go("MetaAds") },
         { icon: "settings-outline", label: "Settings", onPress: go("Settings") },
-      ]),
-    },
-    {
-      key: "COWORKING",
-      label: "Coworking",
-      items: pick([
-        allowed("coworking_booking") && { icon: "grid-outline", label: "Booking Board", onPress: go("Bookings") },
-        allowed("coworking_clients") && { icon: "briefcase-outline", label: "Clients", onPress: go("Clients") },
       ]),
     },
   ].filter((group) => group.items.length);

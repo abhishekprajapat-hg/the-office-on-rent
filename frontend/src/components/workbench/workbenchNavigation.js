@@ -37,131 +37,83 @@ const PRODUCTION_ROLES = ["PRODUCTION_EXECUTIVE", "COMMUNITY_MANAGER"];
 const PARTNER_ROLES = ["CHANNEL_PARTNER"];
 const COWORKING_ROLES = ["ADMIN", "MANAGER", "COWORKING_ADMIN"];
 
+/*
+ * Main sections (CRM navigation change request, 9 Dec 2026): Sales, Work and
+ * Performance first, then All Databases, Finance and the other business areas.
+ * The old "Business" section is gone; Finance stands on its own. Every page is
+ * listed exactly once - moving it changed its heading, not who can see it.
+ */
 export const ACTIVITY_SECTIONS = [
-  {
-    id: "dashboard",
-    label: "Dashboard",
-    icon: Home,
-    match: ["/", "/dashboard", "/tasks", "/attendance", "/salary", "/performance", "/daily-reports"],
-  },
-  {
-    id: "leads",
-    label: "Pipeline",
-    icon: Users,
-    match: ["/leads", "/my-leads"],
-  },
-  {
-    id: "inventory",
-    label: "Inventory",
-    icon: Building2,
-    match: ["/inventory", "/map", "/projects", "/database"],
-  },
-  {
-    id: "finance",
-    label: "Finance",
-    icon: PieChart,
-    match: ["/finance"],
-  },
-  {
-    id: "enterprise",
-    label: "Enterprise Offices",
-    icon: Landmark,
-    match: ["/enterprise"],
-  },
-  {
-    id: "reports",
-    label: "Reports",
-    icon: ClipboardList,
-    match: ["/reports", "/leaderboard", "/targets"],
-  },
-  {
-    id: "calendar",
-    label: "Calendar",
-    icon: Calendar,
-    match: ["/calendar"],
-  },
-  {
-    id: "chat",
-    label: "Chat",
-    icon: MessageSquare,
-    match: ["/chat"],
-  },
-  {
-    id: "coworking",
-    label: "Coworking",
-    icon: Building,
-    match: ["/coworking"],
-  },
-  {
-    id: "admin",
-    label: "Admin",
-    icon: ShieldCheck,
-    match: ["/admin"],
-  },
-  {
-    id: "settings",
-    label: "Settings",
-    icon: Settings,
-    match: ["/settings", "/profile"],
-  },
+  { id: "sales", label: "Sales", icon: Users, match: ["/leads", "/my-leads", "/inventory", "/projects", "/map"] },
+  { id: "work", label: "Work", icon: Home, match: ["/", "/dashboard", "/tasks", "/calendar", "/attendance", "/salary", "/chat"] },
+  { id: "performance", label: "Performance", icon: Gauge, match: ["/performance", "/reports", "/daily-reports", "/leaderboard", "/targets"] },
+  { id: "databases", label: "All Databases", icon: Contact, match: ["/inventory/owners", "/inventory/brokers", "/inventory/contacts", "/database"] },
+  { id: "finance", label: "Finance", icon: PieChart, match: ["/finance"] },
+  { id: "enterprise", label: "Enterprise Offices", icon: Landmark, match: ["/enterprise"] },
+  { id: "coworking", label: "Coworking", icon: Building, match: ["/coworking"] },
+  { id: "admin", label: "Admin", icon: ShieldCheck, match: ["/admin"] },
+  { id: "settings", label: "Settings", icon: Settings, match: ["/settings", "/profile"] },
 ];
 
-export const TOP_NAV_SECTION_IDS = [
-  "leads",
-  "inventory",
-  "finance",
-  "enterprise",
-  "reports",
-  "calendar",
-  "chat",
-  "coworking",
-  "admin",
-  "settings",
-];
+export const TOP_NAV_SECTION_IDS = ["sales", "work", "performance", "databases", "finance", "enterprise", "coworking", "admin", "settings"];
 
 export const WORKBENCH_MENU = {
-  dashboard: [
+  sales: [
     {
-      group: "Workspace",
-      items: [
-        { label: "Home", path: "/dashboard", icon: Home, page: "dashboard", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
-        { label: "Tasks", path: "/tasks", icon: CheckSquare, page: "tasks", roles: [...SALES_ROLES, ...PRODUCTION_ROLES] },
-        { label: "Attendance", path: "/attendance", icon: UserCheck, page: "attendance", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
-        // Pay comes out of attendance, so whoever keeps attendance has a salary.
-        { label: "Salary", path: "/salary", icon: Wallet, page: "salary", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
-        { label: "Performance", path: "/performance", icon: Gauge, page: "performance", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
-        { label: "Daily Reports", path: "/daily-reports", icon: ClipboardCheck, page: "daily_reports", roles: [...SALES_ROLES, "INSIDE_EXECUTIVE", ...PRODUCTION_ROLES, "COWORKING_ADMIN"], hiddenForRoles: ["CHANNEL_PARTNER"] },
-      ],
-    },
-  ],
-  leads: [
-    {
-      group: "Pipeline",
+      group: "Sales",
       items: [
         { label: "Pipeline", path: "/leads", icon: Users, page: "leads", roles: ["ADMIN", "MANAGER"], onlyForRoles: ["ADMIN", "MANAGER"] },
         { label: "My Leads", path: "/my-leads", icon: Briefcase, page: "my_leads", pages: ["my_leads", "leads"], roles: ["EXECUTIVE", "INSIDE_EXECUTIVE", "FIELD_EXECUTIVE", "CHANNEL_PARTNER"], hiddenForRoles: ["ADMIN", "MANAGER"] },
+        { label: "Inventory", path: "/inventory", icon: Building2, page: "inventory", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
+        { label: "Projects", path: "/projects", icon: Briefcase, page: "projects", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
+        { label: "Field Ops", path: "/map", icon: Map, page: "field_ops", roles: ["ADMIN", "MANAGER", "FIELD_EXECUTIVE"] },
       ],
     },
   ],
-  inventory: [
+  work: [
     {
-      group: "Assets",
+      group: "Work",
       items: [
-        { label: "Inventory", path: "/inventory", icon: Building2, page: "inventory", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
+        { label: "Home", path: "/dashboard", icon: Home, page: "dashboard", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
+        { label: "Tasks", path: "/tasks", icon: CheckSquare, page: "tasks", roles: [...SALES_ROLES, ...PRODUCTION_ROLES] },
+        { label: "Calendar", path: "/calendar", icon: Calendar, page: "calendar", roles: SALES_ROLES },
+        { label: "Attendance", path: "/attendance", icon: UserCheck, page: "attendance", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
+        // Pay comes out of attendance, so whoever keeps attendance has a salary.
+        { label: "Salary", path: "/salary", icon: Wallet, page: "salary", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES] },
+        { label: "Team Chat", path: "/chat", icon: MessageSquare, page: "chat", roles: [...SALES_ROLES, ...PRODUCTION_ROLES] },
+      ],
+    },
+  ],
+  performance: [
+    {
+      group: "Performance",
+      items: [
+        // Own score only; an admin has none, and the team view is Reports -> Team performance.
+        { label: "Performance", path: "/performance", icon: Gauge, page: "performance", roles: [...SALES_ROLES, ...PRODUCTION_ROLES, ...PARTNER_ROLES], hiddenForRoles: ["ADMIN"] },
+        { label: "Reports", path: "/reports", icon: BarChart3, page: "reports", roles: MANAGEMENT_ROLES },
+        { label: "Daily Reports", path: "/daily-reports", icon: ClipboardCheck, page: "daily_reports", roles: [...SALES_ROLES, "INSIDE_EXECUTIVE", ...PRODUCTION_ROLES, "COWORKING_ADMIN"], hiddenForRoles: ["CHANNEL_PARTNER"] },
+        { label: "Leaderboard", path: "/leaderboard", icon: Trophy, page: "leaderboard", roles: [...SALES_ROLES, ...PARTNER_ROLES] },
+        { label: "Targets", path: "/targets", icon: Target, page: "targets", roles: SALES_ROLES },
+        { label: "Targets", path: "/targets", icon: Target, page: "targets", roles: PRODUCTION_ROLES },
+      ],
+    },
+  ],
+  databases: [
+    {
+      group: "All Databases",
+      items: [
         // Both contact directories are internal, so channel partners are left
         // out here exactly as the API leaves them out.
         { label: "Owner Database", path: "/inventory/owners", icon: BookUser, page: "inventory", roles: SALES_ROLES, hiddenForRoles: ["CHANNEL_PARTNER"] },
         { label: "Broker Database", path: "/inventory/brokers", icon: Handshake, page: "inventory", roles: SALES_ROLES, hiddenForRoles: ["CHANNEL_PARTNER"] },
         // Database module (Oct 2026): buildings, owners and every contact role. Internal only.
         { label: "Database", path: "/database", icon: Contact, page: "database", roles: [...SALES_ROLES, "INSIDE_EXECUTIVE"], hiddenForRoles: ["CHANNEL_PARTNER"] },
-        { label: "Projects", path: "/projects", icon: Briefcase, page: "projects", roles: [...SALES_ROLES, ...PARTNER_ROLES], requiresInventoryAccessForPartner: true },
-        { label: "Field Ops", path: "/map", icon: Map, page: "field_ops", roles: ["ADMIN", "MANAGER", "FIELD_EXECUTIVE"] },
       ],
     },
   ],
   finance: [
     {
-      group: "Money",
+      group: "Finance",
       items: [
         { label: "Finance", path: "/finance", icon: PieChart, page: "finance", roles: ["ADMIN", "MANAGER", "EXECUTIVE", "FIELD_EXECUTIVE", "CHANNEL_PARTNER"] },
       ],
@@ -177,33 +129,6 @@ export const WORKBENCH_MENU = {
         { label: "Owners", path: "/enterprise/owners", icon: Landmark, page: "enterprise", roles: MANAGEMENT_ROLES },
         { label: "Payments & dues", path: "/enterprise/payments", icon: Wallet, page: "enterprise", roles: MANAGEMENT_ROLES },
         { label: "Reports", path: "/enterprise/reports", icon: BarChart3, page: "enterprise", roles: MANAGEMENT_ROLES },
-      ],
-    },
-  ],
-  reports: [
-    {
-      group: "Intelligence",
-      items: [
-        { label: "Reports", path: "/reports", icon: BarChart3, page: "reports", roles: MANAGEMENT_ROLES },
-        { label: "Leaderboard", path: "/leaderboard", icon: Trophy, page: "leaderboard", roles: [...SALES_ROLES, ...PARTNER_ROLES] },
-        { label: "Targets", path: "/targets", icon: Target, page: "targets", roles: SALES_ROLES },
-        { label: "Targets", path: "/targets", icon: Target, page: "targets", roles: PRODUCTION_ROLES },
-      ],
-    },
-  ],
-  calendar: [
-    {
-      group: "Schedule",
-      items: [
-        { label: "Calendar", path: "/calendar", icon: Calendar, page: "calendar", roles: SALES_ROLES },
-      ],
-    },
-  ],
-  chat: [
-    {
-      group: "Collaboration",
-      items: [
-        { label: "Team Chat", path: "/chat", icon: MessageSquare, page: "chat", roles: [...SALES_ROLES, ...PRODUCTION_ROLES] },
       ],
     },
   ],
@@ -240,7 +165,8 @@ export const WORKBENCH_MENU = {
 };
 
 // ---------------------------------------------------------------------------
-// Sidebar model: five groups plus Coworking, replacing the icon-rail-plus-menu
+// Sidebar model: Sales, Work, Performance, All Databases, Finance, then the
+// other business areas (Enterprise Offices, Coworking, Admin), replacing the icon-rail-plus-menu
 // split. Items are looked up out of WORKBENCH_MENU by path rather than being
 // redeclared, so every roles array, permission and partner-inventory flag is
 // literally the same data this file already exported. Grouping and labels
@@ -269,6 +195,16 @@ const coworkingItems = (WORKBENCH_MENU.coworking || []).flatMap((group) => group
 
 export const SIDEBAR_GROUPS = [
   {
+    group: "SALES",
+    items: [
+      navItem("/leads", { label: "Pipeline" }),
+      navItem("/my-leads", { label: "My Leads" }),
+      navItem("/inventory", { label: "Inventory" }),
+      navItem("/projects", { label: "Projects", icon: Layers }),
+      navItem("/map", { label: "Field Ops" }),
+    ],
+  },
+  {
     group: "WORK",
     items: [
       navItem("/dashboard", { label: "Home", icon: Home }),
@@ -276,30 +212,34 @@ export const SIDEBAR_GROUPS = [
       navItem("/calendar", { label: "Calendar" }),
       navItem("/attendance", { label: "Attendance" }),
       navItem("/salary", { label: "Salary" }),
-      navItem("/performance", { label: "Performance" }),
-      navItem("/daily-reports", { label: "Daily Reports" }),
+      // Chat opens from the header; listed here so the phone tab bar knows who may use it.
+      navItem("/chat", { label: "Chat" }),
     ],
   },
   {
-    group: "SALES",
+    group: "PERFORMANCE",
     items: [
-      navItem("/leads", { label: "Pipeline" }),
-      navItem("/my-leads", { label: "My Leads" }),
-      navItem("/inventory", { label: "Inventory" }),
+      navItem("/performance", { label: "My Performance" }),
+      navItem("/reports", { label: "Reports" }),
+      navItem("/daily-reports", { label: "Daily Reports" }),
+      navItem("/leaderboard", { label: "Leaderboard" }),
+      // One Targets page (the brief lists it under Sales too; it is not duplicated).
+      navItem("/targets", { label: "Targets" }),
+    ],
+  },
+  {
+    group: "ALL DATABASES",
+    items: [
       navItem("/inventory/owners", { label: "Owner Database" }),
       navItem("/inventory/brokers", { label: "Broker Database" }),
       navItem("/database", { label: "Database" }),
-      navItem("/projects", { label: "Projects", icon: Layers }),
-      navItem("/map", { label: "Field Ops" }),
     ],
   },
   {
-    group: "BUSINESS",
+    group: "FINANCE",
     items: [
+      // Revenue, brokerage, broker payouts, rental and the overall summary are tabs inside it.
       navItem("/finance", { label: "Finance" }),
-      navItem("/reports", { label: "Reports" }),
-      navItem("/leaderboard", { label: "Leaderboard" }),
-      navItem("/targets", { label: "Targets" }),
     ],
   },
   {
@@ -310,12 +250,12 @@ export const SIDEBAR_GROUPS = [
       navItem("/enterprise/tenants", { label: "Tenants", icon: Users }),
       navItem("/enterprise/owners", { label: "Owners", icon: Landmark }),
       navItem("/enterprise/payments", { label: "Payments & dues", icon: Wallet }),
-      navItem("/enterprise/reports", { label: "Reports", icon: BarChart3 }),
+      navItem("/enterprise/reports", { label: "Office reports", icon: BarChart3 }),
     ],
   },
   {
-    group: "TEAM",
-    items: [navItem("/chat", { label: "Chat" })],
+    group: "COWORKING",
+    items: coworkingItems,
   },
   {
     group: "ADMIN",
@@ -326,10 +266,6 @@ export const SIDEBAR_GROUPS = [
       navItem("/admin/notifications", { label: "Notifications" }),
       navItem("/settings", { label: "Settings" }),
     ],
-  },
-  {
-    group: "COWORKING",
-    items: coworkingItems,
   },
 ];
 
@@ -425,12 +361,12 @@ export const getDrawerMenuGroups = (userRole, user = {}) => {
 
 export const getActiveSectionId = (pathname, userRole, user = {}) => {
   const visibleSections = getVisibleSections(userRole, user);
-  const activeSection = visibleSections.find((section) =>
-    section.match.some((path) => {
-      if (path === "/") return pathname === "/";
-      return pathname === path || pathname.startsWith(`${path}/`);
-    }),
-  );
+  const matchLength = (section) => Math.max(0, ...section.match
+    .filter((path) => (path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`)))
+    .map((path) => path.length));
+  const activeSection = [...visibleSections]
+    .filter((section) => matchLength(section) > 0)
+    .sort((a, b) => matchLength(b) - matchLength(a))[0];
 
   return activeSection?.id || visibleSections[0]?.id || "dashboard";
 };
