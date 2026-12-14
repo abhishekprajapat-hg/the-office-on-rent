@@ -37,6 +37,9 @@ export const addEnterpriseAttachment = async (payload) => (await api.post("/ente
 export const listEnterpriseReminders = async (params) => (await api.get("/enterprise/reminders", { params })).data;
 export const markEnterpriseReminderDone = async (id, payload = {}) => (await api.post(`/enterprise/reminders/${id}/done`, payload)).data;
 export const runEnterpriseReminders = async () => (await api.post("/enterprise/reminders/run")).data;
+// BillStack (the books): each record of the office and where it stands there; send now.
+export const getOfficeBooks = async (officeId) => (await api.get(`/enterprise/offices/${officeId}/books`)).data;
+export const syncEnterpriseBooks = async () => (await api.post("/enterprise/books/sync")).data;
 
 /* Enhancement Nov 2026: buildings, landlord KYC, notice period, ending an occupancy, occupancy history. */
 export const listEnterpriseBuildings = async () => (await api.get("/enterprise/buildings")).data;
