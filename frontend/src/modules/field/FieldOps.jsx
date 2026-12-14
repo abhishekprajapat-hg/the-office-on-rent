@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { getAllLeads } from "../../services/leadService";
+import { getAllLeads, truncatedLeadsMessage } from "../../services/leadService";
 import { getInventoryAssetsWithMeta } from "../../services/inventoryService";
 import { getFieldExecutiveLocations, getUsers } from "../../services/userService";
 import { toErrorMessage } from "../../utils/errorMessage";
@@ -24,9 +24,13 @@ import FieldOpsVisitsSection from "./components/FieldOpsVisitsSection";
 import FieldOpsWorkloadSection from "./components/FieldOpsWorkloadSection";
 import FieldOpsMapSection from "./components/FieldOpsMapSection";
 import { StatCard } from "./components/FieldOpsShared";
+import { VISIT_STATUSES, normalizeLeadStatus } from "./fieldDashboardData";
+import { OPEN_STAGE_STATUSES } from "../../components/crm/leadStatusSteps";
 
-const ACTIVE_STATUSES = new Set(["NEW", "CONTACTED", "INTERESTED", "SITE_VISIT", "REQUESTED"]);
-const VISIT_STATUS = "SITE_VISIT";
+// Every open stage, as on the homepage (14 Dec 2026). The page used to know only New, Contacted,
+// Interested, Site visit and Requested, so a lead in Visit scheduled or Follow-up was on no list here.
+const ACTIVE_STATUSES = new Set(OPEN_STAGE_STATUSES);
+const isVisitLead = (lead) => VISIT_STATUSES.has(normalizeLeadStatus(lead?.status));
 const DEFAULT_MAP_CENTER = [28.6139, 77.209];
 const LOCATION_STALE_MINUTES = 30;
 const LIVE_LOCATION_REFRESH_INTERVAL_MS = 30000;
@@ -319,7 +323,8 @@ const FieldOps = () => {
 
       setError("");
       const [leadRows, userPayload, inventoryPayload] = await Promise.all([
-        getAllLeads(),
+        // Only the open stages this page shows, so a long history never crowds them out.
+        getAllLeads({ statuses: [...ACTIVE_STATUSES].join(",") }),
         getUsers(),
         getInventoryAssetsWithMeta(),
       ]);
@@ -341,6 +346,7 @@ const FieldOps = () => {
       setUsers(Array.isArray(mergedUsers) ? mergedUsers : []);
       setInventoryAssets(Array.isArray(inventoryRows) ? inventoryRows : []);
       setLastSyncedAt(new Date().toISOString());
+      if (leadRows?.truncated) setError(truncatedLeadsMessage(leadRows));
     } catch (fetchError) {
       setError(toErrorMessage(fetchError, "Failed to load field operations"));
       setLeads([]);
@@ -371,7 +377,7 @@ const FieldOps = () => {
     );
 
     const activeLeads = leads.filter((lead) => ACTIVE_STATUSES.has(String(lead.status || "")));
-    const siteVisitLeads = activeLeads.filter((lead) => String(lead.status || "") === VISIT_STATUS);
+    const siteVisitLeads = activeLeads.filter(isVisitLead);
     const unassignedQueue = activeLeads.filter((lead) => !lead.assignedTo?._id);
 
     const overdueFollowUps = activeLeads.filter((lead) => {
@@ -395,9 +401,7 @@ const FieldOps = () => {
       .map((executive) => {
         const assignedRows = leadRowsByExecutive.get(String(executive._id)) || [];
 
-        const siteVisits = assignedRows.filter(
-          (lead) => String(lead.status || "") === VISIT_STATUS,
-        ).length;
+        const siteVisits = assignedRows.filter(isVisitLead).length;
 
         const overdue = assignedRows.filter((lead) => {
           const followUp = toDate(lead.nextFollowUp);
@@ -405,7 +409,7 @@ const FieldOps = () => {
         }).length;
 
         const todaysVisits = assignedRows.filter((lead) => {
-          if (String(lead.status || "") !== VISIT_STATUS) return false;
+          if (!isVisitLead(lead)) return false;
           const followUp = toDate(lead.nextFollowUp);
           return followUp ? isSameDay(followUp, now) : false;
         }).length;

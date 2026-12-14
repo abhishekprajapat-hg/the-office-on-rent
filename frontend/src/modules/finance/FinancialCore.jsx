@@ -130,9 +130,9 @@ const resolveRangeBounds = ({ rangeKey, customRange }) => {
 
 const getLeadRangeDate = (lead) => {
   const status = String(lead?.status || "").toUpperCase();
-  if (status === "CLOSED" || status === "LOST") {
-    return toDate(lead?.updatedAt || lead?.createdAt);
-  }
+  // A deal belongs to the month it closed in, not the month it was last edited.
+  if (status === "CLOSED") return toDate(lead?.brokerageClosedAt || lead?.updatedAt || lead?.createdAt);
+  if (status === "LOST") return toDate(lead?.updatedAt || lead?.createdAt);
   return toDate(lead?.createdAt);
 };
 
@@ -433,7 +433,11 @@ const FinancialCore = () => {
       }
 
       setError("");
-      const rows = await getAllLeads();
+      // Only the leads with money on them, back to the first month of the chart
+      // (plus any payment still waiting for approval). Loading every lead
+      // stopped at 5,000 and the totals came out low (14 Dec 2026).
+      const now = new Date();
+      const rows = await getAllLeads({ financeSince: toDateInputValue(new Date(now.getFullYear(), now.getMonth() - 5, 1)) });
       setLeads(Array.isArray(rows) ? rows : []);
       if (rows?.truncated) setError(truncatedLeadsMessage(rows));
       setLastUpdatedAt(new Date());
@@ -679,9 +683,12 @@ const FinancialCore = () => {
   const currentRole = typeof window === "undefined"
     ? ""
     : String(window.localStorage.getItem("role") || "").trim().toUpperCase();
-  const isManagerView = currentRole === "MANAGER";
+  // An Admin sees the company's figures like a Manager does; this page used to
+  // show them "My earnings" and only the channel partners' deals (14 Dec 2026).
+  const isManagerView = ["ADMIN", "MANAGER"].includes(currentRole);
   const monthLabel = new Date().toLocaleString("en-IN", { month: "short" });
-  const pendingPayments = scopedLeads.filter((lead) =>
+  // A payment waiting for approval is waiting whichever month the lead came in.
+  const pendingPayments = leads.filter((lead) =>
     hasDealPaymentRecord(lead) && getDealPaymentApproval(lead) === "PENDING",
   );
   const approvedPayments = scopedLeads.filter((lead) =>

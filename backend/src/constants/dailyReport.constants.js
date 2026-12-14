@@ -31,6 +31,8 @@ const DAILY_REPORT_FORMS = Object.freeze({
       FIELD.count("siteVisitsScheduled", "Site visits scheduled", "Client visits arranged with field executives."),
       // 3 Nov 2026 (7.1): every report captures visits completed and closures.
       FIELD.count("siteVisitsCompleted", "Site visits completed", "Visits you arranged that actually took place."),
+      // 14 Dec 2026 (client PDF, item 1): meetings are reported beside calls, visits and closures.
+      FIELD.count("meetings", "Meetings", "Meetings with clients, owners or brokers, in person or online. Site visits are counted above, not here."),
       FIELD.count("dealsClosed", "Deals closed", "Deals closed today."),
       OTHER_WORK("Anything else you did today, in a line or two."),
     ],
@@ -43,6 +45,8 @@ const DAILY_REPORT_FORMS = Object.freeze({
       FIELD.count("followUpCalls", "Follow-up calls", "Calls to existing prospects."),
       FIELD.count("siteVisitsScheduled", "Site visits scheduled", "Visits arranged."),
       FIELD.count("siteVisitsCompleted", "Site visits completed", "Visits that actually took place."),
+      // 14 Dec 2026 (client PDF, item 1): meetings are reported beside calls, visits and closures.
+      FIELD.count("meetings", "Meetings", "Meetings with clients or prospects, in person or online. Site visits are counted above, not here."),
       FIELD.count("cabinsClosed", "Cabins closed", "Cabins successfully closed today."),
       OTHER_WORK("Maintenance coordination, operational tasks, customer issues and other duties."),
     ],
@@ -56,6 +60,8 @@ const DAILY_REPORT_FORMS = Object.freeze({
       FIELD.count("followUpCalls", "Follow-up calls", "Calls to existing prospects (part of total calls).", { partOf: "totalCalls" }),
       FIELD.count("siteVisitsScheduled", "Site visits scheduled", "Visits arranged."),
       FIELD.count("siteVisitsCompleted", "Site visits completed", "Visits actually conducted."),
+      // 14 Dec 2026 (client PDF, item 1): meetings are reported beside calls, visits and closures.
+      FIELD.count("meetings", "Meetings", "Meetings with clients, owners or brokers, in person or online. Site visits are counted above, not here."),
       FIELD.count("newInventorySourced", "New inventory sourced", "New offices/properties found today (not calls to verify existing inventory)."),
       FIELD.count("dealsClosed", "Deals closed", "Deals closed today."),
       OTHER_WORK("Additional tasks and responsibilities."),
@@ -70,6 +76,8 @@ const DAILY_REPORT_FORMS = Object.freeze({
       FIELD.count("followUpCalls", "Follow-up calls", "Calls to existing prospects (part of total calls).", { partOf: "totalCalls" }),
       FIELD.count("siteVisitsScheduled", "Site visits scheduled", "Visits arranged."),
       FIELD.count("siteVisitsCompleted", "Site visits completed", "Visits actually conducted."),
+      // 14 Dec 2026 (client PDF, item 1): meetings are reported beside calls, visits and closures.
+      FIELD.count("meetings", "Meetings", "Meetings with clients, owners or brokers, in person or online. Site visits are counted above, not here."),
       FIELD.count("newInventorySourced", "New inventory sourced", "Plots, colonies, projects or other properties found, including broker/owner options."),
       FIELD.count("dealsClosed", "Deals closed", "Deals closed today."),
       OTHER_WORK("Additional work and coordination."),
@@ -85,8 +93,10 @@ const DAILY_REPORT_FORMS = Object.freeze({
       FIELD.count("followUpCalls", "Follow-up calls", "Follow-ups with clients, brokers or other contacts (part of total calls).", { partOf: "totalCalls" }),
       FIELD.count("siteVisitsScheduled", "Site visits scheduled", "Visits arranged through the team."),
       FIELD.count("siteVisitsCompleted", "Site visits completed", "Visits that actually took place."),
+      // 14 Dec 2026 (client PDF, item 1): meetings are reported beside calls, visits and closures.
+      FIELD.count("meetings", "Meetings", "Client, owner, broker and team meetings held today. Site visits are counted above, not here."),
       FIELD.count("dealsClosed", "Deals closed", "Deals closed today."),
-      OTHER_WORK("Team management, coordination, meetings and other responsibilities."),
+      OTHER_WORK("Team management, coordination and other responsibilities."),
     ],
   },
   PRODUCTION: {

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { getRevenueReport } from "../../services/revenueService";
+import { getFinanceBooks, getRevenueReport } from "../../services/revenueService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import {
+  booksReportRows,
+  booksRows,
   brokerageReportRows,
   formatCsvDate,
   modelLabel,
@@ -19,6 +21,14 @@ const TABS = [
   { key: "rental", label: "Rental report" },
   { key: "summary", label: "Overall summary" },
 ];
+const BOOKS_TAB = { key: "books", label: "Books (BillStack)" };
+
+// "₹5,000 more in the books" / "Matches": only where the CRM keeps the same figure.
+const differenceText = (value) => {
+  if (value === null || value === undefined) return "";
+  if (Math.abs(value) < 1) return "Matches the CRM";
+  return `${money(Math.abs(value))} ${value > 0 ? "more" : "less"} in the books`;
+};
 
 const RANGE_PRESETS = [
   { key: "THIS_MONTH", label: "This month" },
@@ -70,6 +80,7 @@ const RevenueCenter = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [forbidden, setForbidden] = useState(false);
+  const [books, setBooks] = useState(null);
 
   const range = useMemo(() => (preset === "CUSTOM" ? custom : rangeForPreset(preset)), [custom, preset]);
 
@@ -92,13 +103,32 @@ const RevenueCenter = () => {
 
   useEffect(() => { load(); }, [load]);
 
+  // The books are read separately, so a slow BillStack never delays this page.
+  useEffect(() => {
+    if (!range.from || !range.to) return undefined;
+    let alive = true;
+    setBooks(null);
+    getFinanceBooks({ from: range.from, to: range.to })
+      .then((data) => { if (alive) setBooks(data); })
+      .catch((err) => { if (alive) setBooks({ configured: true, available: false, companies: [], error: toErrorMessage(err, "BillStack could not be read") }); });
+    return () => { alive = false; };
+  }, [range.from, range.to]);
+
   if (forbidden) return null;
+
+  const tabs = books?.configured === false ? TABS : [...TABS, BOOKS_TAB];
+  const bookProblems = [books?.error, ...(books?.companies || []).filter((c) => c.error).map((c) => `${c.name}: ${c.error}`)].filter(Boolean);
+  const fromEnterpriseModule = report?.rental?.enterprise?.source === "ENTERPRISE_MODULE";
 
   const fileSuffix = `${range.from}_to_${range.to}`;
   const rental = report?.rental || {};
   const brokerage = report?.brokerage || {};
 
   const exportCurrent = () => {
+    if (tab === "books") {
+      if (books?.available) downloadCsv(`books-billstack_${fileSuffix}.csv`, booksReportRows(books));
+      return;
+    }
     if (!report) return;
     if (tab === "brokerage") downloadCsv(`brokerage-report_${fileSuffix}.csv`, brokerageReportRows(report.deals));
     else if (tab === "payouts") downloadCsv(`broker-payouts_${fileSuffix}.csv`, payoutReportRows(report.payouts));
@@ -111,7 +141,7 @@ const RevenueCenter = () => {
       <div className="finance-card-h revenue-head">
         <h4 id="revenue-center-title">Revenue</h4>
         <div className="finance-seg" role="tablist" aria-label="Revenue views">
-          {TABS.map((item) => (
+          {tabs.map((item) => (
             <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} className={tab === item.key ? "on" : ""} onClick={() => setTab(item.key)}>
               {item.label}
             </button>
@@ -140,7 +170,7 @@ const RevenueCenter = () => {
         ) : null}
         <span className="revenue-range">{formatCsvDate(`${range.from}T12:00:00`)} – {formatCsvDate(`${range.to}T12:00:00`)}</span>
         {tab !== "overview" ? (
-          <button type="button" className="finance-btn finance-btn-sec finance-btn-sm revenue-export" onClick={exportCurrent} disabled={!report || loading}>
+          <button type="button" className="finance-btn finance-btn-sec finance-btn-sm revenue-export" onClick={exportCurrent} disabled={tab === "books" ? !books?.available : !report || loading}>
             Export CSV
           </button>
         ) : null}
@@ -157,9 +187,23 @@ const RevenueCenter = () => {
               <Stat label="Rental income" value={money(rental.total)} detail="Collected coworking rent + enterprise client rent" />
               <Stat label="Coworking collected" value={money(rental.coworking?.collected)} detail={`Invoiced ${money(rental.coworking?.invoiced)}`} />
               <Stat label="Coworking outstanding" value={money(rental.coworking?.outstanding)} detail="Open invoices, all periods" tone={rental.coworking?.outstanding > 0 ? "is-alert" : ""} />
-              <Stat label="Enterprise profit" value={money(rental.enterprise?.profit)} detail={`${rental.enterprise?.count || 0} spaces · client ${money(rental.enterprise?.clientRent)} − lease ${money(rental.enterprise?.leaseRent)}`} />
+              <Stat label="Enterprise profit" value={money(rental.enterprise?.profit)} detail={`${rental.enterprise?.count || 0} ${fromEnterpriseModule ? "offices" : "spaces"} · client ${money(rental.enterprise?.clientRent)} − ${fromEnterpriseModule ? "costs" : "lease"} ${money(rental.enterprise?.leaseRent)}`} />
             </div>
           </div>
+          {books?.configured ? (
+            <div>
+              <h5 className="revenue-subhead">In the books <small>BillStack · same period, not added to the figures above or below</small></h5>
+              {books.available ? (
+                <div className="finance-statgrid revenue-grid">
+                  <Stat label="Invoiced" value={money(books.total.invoiced)} detail={`${books.total.invoices} invoice${books.total.invoices === 1 ? "" : "s"} · GST ${money(books.total.tax)}`} />
+                  <Stat label="Received" value={money(books.total.received)} detail="Against invoices, TDS included" />
+                  <Stat label="Still owed" value={money(books.total.outstanding)} detail="Today, all open invoices" tone={books.total.outstanding > 0 ? "is-alert" : ""} />
+                  <Stat label="Overdue" value={money(books.total.overdue)} detail="Past the due date today" tone={books.total.overdue > 0 ? "is-alert" : ""} />
+                </div>
+              ) : null}
+              {bookProblems.map((text) => <p key={text} className="finance-hint">{text}</p>)}
+            </div>
+          ) : null}
           <div>
             <h5 className="revenue-subhead">Brokerage revenue <small>Third-party · Rental Brokerage + Buy &amp; Sell</small></h5>
             <div className="finance-statgrid revenue-grid">
@@ -252,7 +296,7 @@ const RevenueCenter = () => {
                 <td>—</td>
                 <td>{rental.coworking?.outstanding > 0 ? <span className="finance-pill t-warm">{money(rental.coworking.outstanding)} due</span> : <span className="finance-pill t-won">Up to date</span>}</td>
               </tr>
-              {report.enterprise.length === 0 ? <Empty cols={9} text="No Enterprise spaces yet. Set a property's business model to Enterprise in Inventory." /> : null}
+              {report.enterprise.length === 0 ? <Empty cols={9} text="No Enterprise offices yet. Add them in the Enterprise section." /> : null}
               {report.enterprise.map((e) => (
                 <tr key={e.inventoryId}>
                   <td><b>Enterprise</b></td>
@@ -268,6 +312,48 @@ const RevenueCenter = () => {
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+
+      {tab === "books" ? (
+        <div className="finance-table-wrap">
+          {books === null ? <p className="finance-hint revenue-pad">Reading BillStack…</p> : null}
+          {bookProblems.map((text) => <p key={text} className="revenue-error" role="alert">{text}</p>)}
+          {books?.available ? (
+            <>
+              <table className="finance-tbl revenue-wide">
+                <thead><tr><th>Work</th><th className="finance-num">Invoices</th><th className="finance-num">Before GST</th><th className="finance-num">GST</th><th className="finance-num">Invoiced</th><th className="finance-num">Received</th><th className="finance-num">Still owed</th><th className="finance-num">Overdue</th></tr></thead>
+                <tbody>
+                  {booksRows(books).map((row) => (
+                    <tr key={row.stream}>
+                      <td><b>{row.label}</b></td>
+                      <td className="finance-num">{row.invoices}</td>
+                      <td className="finance-num">{money(row.taxable)}</td>
+                      <td className="finance-num">{money(row.tax)}</td>
+                      <td className="finance-num"><b>{money(row.invoiced)}</b>{row.invoicedDifference !== null ? <><br /><small>CRM {money(row.crmInvoiced)} · {differenceText(row.invoicedDifference)}</small></> : null}</td>
+                      <td className="finance-num"><b>{money(row.received)}</b>{row.receivedDifference !== null ? <><br /><small>CRM {money(row.crmReceived)} · {differenceText(row.receivedDifference)}</small></> : null}</td>
+                      <td className="finance-num">{money(row.outstanding)}</td>
+                      <td className="finance-num">{money(row.overdue)}</td>
+                    </tr>
+                  ))}
+                  <tr className="is-total">
+                    <td><b>Total</b></td>
+                    <td className="finance-num">{books.total.invoices}</td>
+                    <td className="finance-num">{money(books.total.taxable)}</td>
+                    <td className="finance-num">{money(books.total.tax)}</td>
+                    <td className="finance-num"><b>{money(books.total.invoiced)}</b></td>
+                    <td className="finance-num"><b>{money(books.total.received)}</b></td>
+                    <td className="finance-num">{money(books.total.outstanding)}</td>
+                    <td className="finance-num">{money(books.total.overdue)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="finance-hint revenue-pad">
+                Read from {books.companies.filter((c) => c.available).map((c) => c.name).join(" and ")}{books.goldhawkConnected ? "" : "; Goldhawk's books are not connected"}. Invoices by their date, money by the day it was received.
+                Enterprise invoices are compared before GST, because the CRM holds that rent without GST.
+              </p>
+            </>
+          ) : null}
         </div>
       ) : null}
 

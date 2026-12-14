@@ -23,7 +23,12 @@ test("each role and segment gets its own form; nobody picks", () => {
 test("forms carry the fields the brief lists", () => {
   const keys = (k) => DAILY_REPORT_FORMS[k].fields.map((x) => x.key);
   // 3 Nov 2026 (7.1): visits completed and deals closed added to the telecaller form.
-  assert.deepEqual(keys("COMMERCIAL_EXECUTIVE"), ["newLeadCalls", "followUpCalls", "inventoryCalls", "siteVisitsScheduled", "siteVisitsCompleted", "dealsClosed", "otherWork"]);
+  assert.deepEqual(keys("COMMERCIAL_EXECUTIVE"), ["newLeadCalls", "followUpCalls", "inventoryCalls", "siteVisitsScheduled", "siteVisitsCompleted", "meetings", "dealsClosed", "otherWork"]);
+  // 14 Dec 2026 (client PDF, item 1): every sales form has its own meetings count.
+  for (const form of ["COMMERCIAL_EXECUTIVE", "COWORKING_EXECUTIVE", "COMMERCIAL_FIELD_EXECUTIVE", "RESIDENTIAL_FIELD_EXECUTIVE", "RESIDENTIAL_MANAGER", "PRODUCTION"]) {
+    assert.equal(keys(form).filter((k) => k === "meetings").length, 1, `${form} has one meetings count`);
+  }
+  assert.ok(!keys("COWORKING_ADMIN").includes("meetings"));
   assert.ok(keys("COWORKING_EXECUTIVE").includes("cabinsClosed"));
   assert.ok(keys("COMMERCIAL_FIELD_EXECUTIVE").includes("newInventorySourced"));
   // 3 Nov 2026 (7.1): the manager form now has new-lead calls and visits completed.
@@ -109,6 +114,17 @@ test("period totals are plain sums; averages divide by days reported; missing da
   assert.equal(s.totals.totalCalls, undefined, "no invented grand total of calls");
   // Totals reconcile to the daily rows.
   assert.equal(s.days.reduce((a, d) => a + d.counts.newLeadCalls, 0), s.totals.newLeadCalls);
+});
+
+test("a figure added to the form later is averaged only over the reports that have it", () => {
+  const report = (reportDate, counts) => ({ reportDate, formKey: "COMMERCIAL_EXECUTIVE", counts, notes: {}, issues: [], amendments: [] });
+  const s = summarizeEmployee({
+    user: { _id: "u1", name: "Divya", role: "EXECUTIVE" },
+    reports: [report("2026-12-01", { newLeadCalls: 4 }), report("2026-12-15", { newLeadCalls: 8, meetings: 3 })],
+  });
+  assert.equal(s.averages.newLeadCalls, 6);
+  assert.equal(s.totals.meetings, 3);
+  assert.equal(s.averages.meetings, 3, "1 Dec had no meetings question, so it is not a zero");
 });
 
 test("date range: single day, custom range, across months; bad input refused", () => {

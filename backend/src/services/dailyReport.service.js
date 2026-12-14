@@ -4,8 +4,9 @@
  * sections 01-02).
  *
  * Totals are plain sums. A missing report is never read as zero: averages
- * divide by the days that have a report, and the days someone worked without
- * reporting are listed on their own.
+ * divide by the days whose report has that figure (a field added to the form
+ * later is not counted as zero on earlier days), and the days someone worked
+ * without reporting are listed on their own.
  */
 const User = require("../models/User");
 const { USER_ROLES, MANAGEMENT_ROLES } = require("../constants/role.constants");
@@ -188,7 +189,8 @@ const summarizeEmployee = ({ user, reports = [], workedDates = [] }) => {
   const daysSubmitted = sorted.length;
   const averages = {};
   countKeys.forEach((key) => {
-    averages[key] = daysSubmitted ? Math.round((totals[key] / daysSubmitted) * 100) / 100 : null;
+    const daysWithFigure = sorted.filter((r) => r.counts?.[key] !== undefined && r.counts?.[key] !== null).length;
+    averages[key] = daysWithFigure ? Math.round((totals[key] / daysWithFigure) * 100) / 100 : null;
   });
   const issueCounts = {};
   sorted.forEach((r) => (r.issues || []).forEach((i) => {

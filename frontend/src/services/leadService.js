@@ -6,16 +6,14 @@ export const getLeadPool = async (params = {}) => {
 };
 
 /*
- * The server now always paginates, so a bare GET /leads returns the first page
- * rather than the whole table. Seven screens (Finance, Reports, Leaderboard,
- * Team Manager, Field Ops, Tasks, Admin Console) were written against the old
- * "returns everything" behaviour, so this walks the pages for them instead of
- * silently handing back 25 rows.
+ * The server always paginates, so this walks the pages for screens that need the
+ * lead rows themselves. Each response is bounded and the walk stops at
+ * MAX_LEAD_PAGES, which caps what one screen can pull.
  *
- * Each response is bounded and the walk stops at MAX_LEAD_PAGES, which caps
- * what one screen can pull. That keeps those screens correct today; the real
- * fix is for them to ask for an aggregate rather than every lead, and each one
- * should move to a summary endpoint or an explicit filter.
+ * Never add up figures from an unfiltered walk: past 5,000 leads they come out
+ * low. Ask the server to count (getLeadReport, getLeadSummary,
+ * getLeadTeamSummary) or pass a filter that keeps the list small. Reports,
+ * Finance, Leaderboard and My Team were moved over on 14 Dec 2026.
  */
 const LEAD_PAGE_SIZE = 200;
 const MAX_LEAD_PAGES = 25;
@@ -69,6 +67,22 @@ export const truncatedLeadsMessage = (rows) => (rows?.truncated
 export const getLeadTeamSummary = async (params = {}) => {
   const res = await api.get("/leads/team-summary", { params });
   return res.data || null;
+};
+
+/*
+ * Sales analytics figures for a period, counted in the database over the same
+ * scope as the lead list. bounds / previousBounds: { start, end } as Dates.
+ */
+export const getLeadReport = async ({ bounds = {}, previousBounds = null } = {}) => {
+  const iso = (date) => (date instanceof Date && !Number.isNaN(date.getTime()) ? date.toISOString() : undefined);
+  const res = await api.get("/leads/report-summary", {
+    params: {
+      tzOffsetMinutes: new Date().getTimezoneOffset(),
+      from: iso(bounds.start), to: iso(bounds.end),
+      previousFrom: iso(previousBounds?.start), previousTo: iso(previousBounds?.end),
+    },
+  });
+  return res.data?.report || null;
 };
 
 /* One person's pipeline synopsis: totals, worked-on and every status. params: { from, to } (YYYY-MM-DD, India days). */

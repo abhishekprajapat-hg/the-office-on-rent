@@ -49,3 +49,10 @@ test("today tasks and upcoming visits exclude other users and undated visits", (
   ];
   assert.deepEqual(getUpcomingSiteVisits(leads, now).map((lead) => lead._id), ["a"]);
 });
+
+test("Field Ops works with every open stage, visits that are only scheduled included", async () => {
+  const { OPEN_STAGE_STATUSES, TERMINAL_LEAD_STATUSES } = await import("../src/components/crm/leadStatusSteps.js");
+  const { VISIT_STATUSES } = await import("../src/modules/field/fieldDashboardData.js");
+  for (const status of [...VISIT_STATUSES, "FOLLOW_UP_2", "QUALIFIED_LEAD", "NPC_1", "REQUESTED"]) assert.ok(OPEN_STAGE_STATUSES.includes(status), status);
+  for (const status of TERMINAL_LEAD_STATUSES) assert.ok(!OPEN_STAGE_STATUSES.includes(status), status);
+});

@@ -3,7 +3,10 @@
  *
  * Two streams, kept apart:
  *  - Rental income: self-owned space. Coworking (invoices and payments) and
- *    Enterprise (lease a space, sublet it: profit = client rent - lease rent).
+ *    Enterprise (lease a space, sublet it). Enterprise figures come from the
+ *    Enterprise module (offices, agreements, charges; 14 Dec 2026). Only a
+ *    company with no offices there still uses the older inventory fields, where
+ *    profit = client rent - lease rent.
  *  - Brokerage: third-party space. Rental Brokerage and Buy & Sell deals,
  *    i.e. closed leads. Only Brokerage Received is company revenue; what was
  *    distributed to other parties is recorded for audit. Gross (what the deal
@@ -14,6 +17,7 @@
 const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const Inventory = require("../models/Inventory");
+const EnterpriseOffice = require("../models/EnterpriseOffice");
 const CoworkingInvoice = require("../models/CoworkingInvoice");
 const CoworkingPayment = require("../models/CoworkingPayment");
 const { BUSINESS_MODELS } = require("../constants/revenue.constants");
@@ -159,6 +163,34 @@ const toEnterpriseRow = (inventory, months) => {
   };
 };
 
+/*
+ * One office of the Enterprise module for the period, with the same figures its
+ * own statement shows: rent and charges billed to the tenant, less what the
+ * office costs to run (landlord rent and charges, electricity, recurring costs).
+ * GST is left out on both sides.
+ */
+const toEnterpriseOfficeRow = (office, statement = {}) => ({
+  inventoryId: String(office.officeId || ""),
+  officeId: String(office.officeId || ""),
+  property: office.office || "",
+  client: office.tenant || "",
+  leaseRent: round2(num(office.ownerRent)),
+  clientRent: round2(num(office.tenantRent)),
+  monthlyProfit: round2(num(office.contribution)),
+  periodClientRent: round2(num(statement.revenue?.total)),
+  periodLeaseRent: round2(num(statement.expenses?.total)),
+  periodProfit: round2(num(statement.contribution)),
+  rentDueDay: null,
+  paymentStatus: num(office.receivableOverdue) > 0 ? "OVERDUE" : "",
+  overdueAmount: round2(num(office.receivableOverdue)),
+  lastPaymentDate: null,
+});
+
+const fromEnterpriseModule = (report) => {
+  const statements = new Map((report.statements || []).map((row) => [String(row.officeId), row]));
+  return (report.offices || []).map((office) => toEnterpriseOfficeRow(office, statements.get(String(office.officeId))));
+};
+
 const summariseDeals = (deals) => ({
   count: deals.length,
   grossBrokerage: sum(deals, (d) => d.grossBrokerage),
@@ -168,13 +200,13 @@ const summariseDeals = (deals) => ({
   pendingBrokerage: sum(deals, (d) => d.pendingBrokerage),
 });
 
-const buildRevenueReport = ({ range, closedLeads = [], enterpriseInventories = [], coworking = {} }) => {
+const buildRevenueReport = ({ range, closedLeads = [], enterpriseInventories = [], enterpriseRows = null, coworking = {} }) => {
   const months = monthsInRange(range.from, range.to);
   const deals = closedLeads.map(toDealRow)
     .sort((a, b) => new Date(b.closingDate || 0) - new Date(a.closingDate || 0));
   const rentalBrokerageDeals = deals.filter((d) => d.model === BUSINESS_MODELS.RENTAL_BROKERAGE);
   const buySellDeals = deals.filter((d) => d.model === BUSINESS_MODELS.BUY_SELL);
-  const enterprise = enterpriseInventories.map((row) => toEnterpriseRow(row, months));
+  const enterprise = enterpriseRows || enterpriseInventories.map((row) => toEnterpriseRow(row, months));
 
   const coworkingSummary = {
     invoiced: round2(coworking.invoiced),
@@ -187,6 +219,7 @@ const buildRevenueReport = ({ range, closedLeads = [], enterpriseInventories = [
     leaseRent: sum(enterprise, (e) => e.periodLeaseRent),
     profit: sum(enterprise, (e) => e.periodProfit),
     monthlyProfit: sum(enterprise, (e) => e.monthlyProfit),
+    source: enterpriseRows ? "ENTERPRISE_MODULE" : "INVENTORY",
   };
   const brokerage = summariseDeals(deals);
   const rentalIncome = round2(coworkingSummary.collected + enterpriseSummary.clientRent);
@@ -222,8 +255,12 @@ const getRevenueReport = async ({ companyId, query = {} }) => {
     throw createHttpError(403, "Company context is required");
   }
   const range = resolveRange(query);
+  const hasOffices = Boolean(await EnterpriseOffice.exists({ companyId }));
 
-  const [closedLeads, enterpriseInventories, invoices, openInvoices, payments] = await Promise.all([
+  const [enterpriseReport, closedLeads, enterpriseInventories, invoices, openInvoices, payments] = await Promise.all([
+    hasOffices
+      ? require("./enterprise.service").report({ user: { companyId }, query: { from: range.from, to: range.to } })
+      : null,
     Lead.find({
       companyId,
       status: "CLOSED",
@@ -235,7 +272,7 @@ const getRevenueReport = async ({ companyId, query = {} }) => {
       .populate("assignedTo", "name")
       .limit(5000)
       .lean(),
-    Inventory.find({ companyId, businessModel: BUSINESS_MODELS.ENTERPRISE })
+    hasOffices ? [] : Inventory.find({ companyId, businessModel: BUSINESS_MODELS.ENTERPRISE })
       .select("propertyId projectName enterpriseDetails")
       .limit(2000)
       .lean(),
@@ -257,11 +294,14 @@ const getRevenueReport = async ({ companyId, query = {} }) => {
     outstanding: sum(openInvoices, (r) => Math.max(0, num(r.totalAmount) - num(r.amountPaid))),
   };
 
-  return buildRevenueReport({ range, closedLeads, enterpriseInventories, coworking });
+  return buildRevenueReport({
+    range, closedLeads, enterpriseInventories, coworking, enterpriseRows: enterpriseReport ? fromEnterpriseModule(enterpriseReport) : null,
+  });
 };
 
 module.exports = {
   buildRevenueReport,
+  fromEnterpriseModule,
   getRevenueReport,
   resolveRange,
   monthsInRange,

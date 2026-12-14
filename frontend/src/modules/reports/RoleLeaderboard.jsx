@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import ToastNotice from "../../components/ui/ToastNotice";
-import { getAllLeads } from "../../services/leadService";
+import { getAllLeads, truncatedLeadsMessage } from "../../services/leadService";
 import { getMyTargets } from "../../services/targetService";
 import { getRoleLeaderboard } from "../../services/userService";
 import { toErrorMessage } from "../../utils/errorMessage";
@@ -30,6 +30,8 @@ const MODE_OPTIONS = [
 const toMonthKey = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 
+const toDayKey = (date) => `${toMonthKey(date)}-${String(date.getDate()).padStart(2, "0")}`;
+
 const toDate = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -56,14 +58,11 @@ const getInitials = (name = "") =>
     .map((part) => part[0]?.toUpperCase())
     .join("") || "U";
 
-const getLeadRevenue = (lead = {}) => {
-  const received = Number(lead.brokerageReceived);
-  if (Number.isFinite(received) && received > 0) return received;
-  const saleDetails = lead?.inventoryId?.saleDetails;
-  const total = Number(saleDetails?.totalAmount || lead?.inventoryId?.price || 0);
-  const remaining = Number(saleDetails?.remainingAmount || 0);
-  return Math.max(0, total - remaining);
-};
+// Company revenue is the brokerage received, never the property's own price
+// (the Finance > Revenue rule; 14 Dec 2026).
+const getLeadRevenue = (lead = {}) => Math.max(0, Number(lead.brokerageReceived) || 0);
+
+const REVENUE_LEAD_FIELDS = "_id,status,brokerageReceived,brokerageClosedAt,updatedAt,createdAt,assignedTo,createdBy";
 
 const getLeadOwnerId = (lead = {}, selectedRole = "") => {
   if (selectedRole === "CHANNEL_PARTNER") {
@@ -125,7 +124,12 @@ const RoleLeaderboard = () => {
             windowDays,
             ...(selectedRole ? { role: selectedRole } : {}),
           }),
-          getAllLeads(),
+          // Only the closed deals of the window: revenue needs nothing else.
+          getAllLeads({
+            status: "CLOSED",
+            fields: REVENUE_LEAD_FIELDS,
+            updatedFrom: toDayKey(new Date(Date.now() - windowDays * 86400000)),
+          }),
           getMyTargets({ month: toMonthKey() }).catch(() => ({ myTarget: null, outgoing: [] })),
         ]);
         if (!alive) return;
@@ -138,6 +142,7 @@ const RoleLeaderboard = () => {
         });
         setSelectedRole(String(payload.role || selectedRole || "").trim().toUpperCase());
         setLeads(Array.isArray(leadRows) ? leadRows : []);
+        if (leadRows?.truncated) setError(truncatedLeadsMessage(leadRows));
         setTargetState({
           myTarget: targetPayload.myTarget || null,
           outgoing: targetPayload.outgoing || [],
@@ -160,7 +165,7 @@ const RoleLeaderboard = () => {
     const rows = new Map();
     leads.forEach((lead) => {
       if (String(lead.status || "").toUpperCase() !== "CLOSED") return;
-      const rangeDate = toDate(lead.updatedAt || lead.createdAt);
+      const rangeDate = toDate(lead.brokerageClosedAt || lead.updatedAt || lead.createdAt);
       if (rangeDate && rangeDate < since) return;
       const ownerId = getLeadOwnerId(lead, data.role);
       if (!ownerId) return;

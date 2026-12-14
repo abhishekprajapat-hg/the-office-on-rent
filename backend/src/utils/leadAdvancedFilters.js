@@ -48,6 +48,34 @@ const applyLeadAdvancedFilters = (query, values = {}) => {
     if (range.$gte && range.$lte && range.$gte > range.$lte) throw createHttpError(400, "From date must be before the to date");
     if (Object.keys(range).length) clauses.push({ [field]: range });
   }
+  /*
+   * financeSince (14 Dec 2026): only the leads the Finance page adds up - deals
+   * closed or sent for approval, with a deal payment, or linked to a property -
+   * touched since that date, plus every payment still waiting for approval.
+   */
+  const financeSince = text("financeSince");
+  if (financeSince) {
+    const since = new Date(`${financeSince}T00:00:00.000+05:30`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(financeSince) || Number.isNaN(since.getTime())) throw createHttpError(400, "Enter a valid date");
+    clauses.push({ $or: [
+      { "dealPayment.approvalStatus": "PENDING" },
+      { updatedAt: { $gte: since }, $or: [
+        { status: { $in: ["CLOSED", "REQUESTED"] } },
+        { "dealPayment.mode": { $nin: [null, ""] } },
+        { "dealPayment.paymentType": { $nin: [null, ""] } },
+        { inventoryId: { $ne: null } },
+        { "relatedInventoryIds.0": { $exists: true } },
+      ] },
+    ] });
+  }
+  // schedulable=1 (14 Dec 2026): the leads the calendar can hold a follow-up for -
+  // everything still open, plus deals closed on part payment (calendarFollowUps.js).
+  if (text("schedulable") === "1") {
+    clauses.push({ $or: [
+      { status: { $nin: ["CLOSED", "LOST", "INVALID", "MISSING_IN_ACTION", "REQUIREMENT_FULFILLED"] } },
+      { status: "CLOSED", "dealPayment.paymentType": "PARTIAL", "dealPayment.remainingAmount": { $gt: 0 } },
+    ] });
+  }
   if (clauses.length) query.$and = [...(query.$and || []), ...clauses];
 };
 module.exports = { applyLeadAdvancedFilters };

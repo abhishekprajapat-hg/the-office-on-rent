@@ -8,6 +8,7 @@ const LeadDiary = require("../models/leadDiary.model");
 const mongoose = require("mongoose");
 const { sendMongooseError } = require("../utils/mongooseError");
 const logger = require("../config/logger");
+const { closedBetween, closedOnExpr } = require("../utils/leadClosing");
 const {
   redistributePipelineLeads,
 } = require("../services/leadAssignment.service");
@@ -450,11 +451,7 @@ const buildProfilePerformanceSummary = async (userDoc) => {
       parentId: userDoc._id,
       isActive: true,
     }),
-    Lead.countDocuments({
-      ...leadQuery,
-      status: "CLOSED",
-      updatedAt: { $gte: monthStart },
-    }),
+    Lead.countDocuments({ $and: [leadQuery, closedBetween(monthStart)] }),
   ]);
 
   const leadSummary = leadSummaryRows?.[0] || {};
@@ -692,10 +689,10 @@ const buildLeadPerformanceRowsByOwnerIds = async ({
     match.companyId = companyId;
   }
 
-  if (sinceDate instanceof Date && !Number.isNaN(sinceDate.getTime())) {
-    // Use updatedAt so closures in the selected window are reflected immediately.
-    match.updatedAt = { $gte: sinceDate };
-  }
+  // Leads worked on in the window; a deal counts as closed only when its closing
+  // date is in the window, not because an old one was edited (14 Dec 2026).
+  const since = sinceDate instanceof Date && !Number.isNaN(sinceDate.getTime()) ? sinceDate : null;
+  if (since) match.updatedAt = { $gte: since };
 
   const rows = await Lead.aggregate([
     { $match: match },
@@ -705,7 +702,13 @@ const buildLeadPerformanceRowsByOwnerIds = async ({
         totalLeads: { $sum: 1 },
         closedLeads: {
           $sum: {
-            $cond: [{ $eq: ["$status", "CLOSED"] }, 1, 0],
+            $cond: [
+              since
+                ? { $and: [{ $eq: ["$status", "CLOSED"] }, { $gte: [closedOnExpr, since] }] }
+                : { $eq: ["$status", "CLOSED"] },
+              1,
+              0,
+            ],
           },
         },
         siteVisits: {

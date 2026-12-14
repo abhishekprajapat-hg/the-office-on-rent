@@ -97,4 +97,16 @@ async function sendEnterpriseItems(companyId, items) {
 async function enterpriseStatus(companyId, refs) {
   return answerRows(await post(companyId, '/api/integrations/enterprise/status', { refs }, { what: 'enterprise' }));
 }
-module.exports = { upsertCustomer, createInvoiceHandoff, parseCustomerResponse, sendPayrollRun, getPayrollRunStatus, sendEnterpriseItems, enterpriseStatus };
+// What the books say for a period (read only): invoiced, received and owed by kind of work.
+// billingCompany picks the key, as for salaries: TOOR's books or Goldhawk's.
+const BOOKS_STREAMS = ['COWORKING', 'ENTERPRISE', 'BROKERAGE', 'OTHER'];
+const BOOKS_FIELDS = ['invoices', 'invoiced', 'taxable', 'tax', 'received', 'tds', 'outstanding', 'overdue'];
+async function getBooksSummary(companyId, { from, to }, { billingCompany = 'TOOR' } = {}) {
+  const query = new URLSearchParams({ from, to }).toString();
+  const body = await post(companyId, `/api/integrations/books/summary?${query}`, null, { method: 'get', what: 'books', payrollCompany: billingCompany });
+  const data = body?.data || body || {};
+  if (!data.streams || !data.total) throw Object.assign(createHttpError(502, 'BillStack returned an invalid finance summary'), { retryable: false });
+  const clean = (row) => Object.fromEntries(BOOKS_FIELDS.map((field) => [field, Number.isFinite(Number(row?.[field])) ? Number(row[field]) : 0]));
+  return { asOf: String(data.asOf || ''), streams: Object.fromEntries(BOOKS_STREAMS.map((stream) => [stream, clean(data.streams[stream])])), total: clean(data.total) };
+}
+module.exports = { getBooksSummary, upsertCustomer, createInvoiceHandoff, parseCustomerResponse, sendPayrollRun, getPayrollRunStatus, sendEnterpriseItems, enterpriseStatus };

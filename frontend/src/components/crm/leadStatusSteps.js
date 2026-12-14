@@ -1,4 +1,4 @@
-import { normalizeStatusKey } from "./statusStyles";
+import { normalizeStatusKey } from "./statusStyles.js";
 
 /**
  * The five stages of forward motion a lead actually travels through.
@@ -78,6 +78,9 @@ export const DASHBOARD_STAGES = [
 
 /* Same list as the server's LEAD_TERMINAL_STATUSES: a lead in one of these is no longer open. */
 export const TERMINAL_LEAD_STATUSES = ["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"];
+
+/* Statuses still being worked: every stage except Closed and "Lost, invalid & other". */
+export const OPEN_STAGE_STATUSES = DASHBOARD_STAGES.filter((stage) => !["CLOSED", "OTHER"].includes(stage.key)).flatMap((stage) => stage.statuses);
 
 const STAGE_BY_STATUS = new Map(DASHBOARD_STAGES.flatMap((stage) => stage.statuses.map((status) => [status, stage.key])));
 

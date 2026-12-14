@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../../services/api";
-import { addLeadDiaryEntry, completeLeadFollowUp, getAllLeads, getLeadDiary } from "../../services/leadService";
+import { addLeadDiaryEntry, completeLeadFollowUp, getAllLeads, getLeadDiary, truncatedLeadsMessage } from "../../services/leadService";
 import { getTasks, updateTask, updateTaskSubtask } from "../../services/taskService";
 import Modal from "../../components/ui/Modal";
 import ToastNotice from "../../components/ui/ToastNotice";
@@ -98,7 +98,7 @@ const MasterSchedule = () => {
       setLoading(true);
       setError("");
       setLoadError("");
-      const [leadResult, taskResult] = await Promise.allSettled([getAllLeads(), getTasks()]);
+      const [leadResult, taskResult] = await Promise.allSettled([getAllLeads({ schedulable: 1 }), getTasks()]);
       // Broker / owner follow-ups (requirements 16 Oct 2026, section 11) - quietly
       // absent for roles without the contact directories.
       const from = new Date(Date.now() - 62 * 86400000).toISOString();
@@ -117,6 +117,8 @@ const MasterSchedule = () => {
         setError(toErrorMessage(leadResult.reason, "Follow-ups are unavailable for your current access"));
       } else if (taskResult.status === "rejected") {
         setError(toErrorMessage(taskResult.reason, "Task deadlines are unavailable for your current access"));
+      } else if (safeLeads.truncated) {
+        setError(truncatedLeadsMessage(safeLeads));
       }
       const schedulable = safeLeads.filter(canScheduleLeadFollowUp);
       setForm((previous) => ({

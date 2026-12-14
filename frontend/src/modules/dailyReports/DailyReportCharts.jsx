@@ -53,7 +53,7 @@ const dayMetrics = (counts = {}) => {
   return {
     calls, newLead, followUp, inventory, otherCalls: Math.max(0, calls - parts),
     visitsScheduled: n(counts.siteVisitsScheduled), visitsCompleted: n(counts.siteVisitsCompleted),
-    deals, cabins, closures: deals + cabins,
+    deals, cabins, closures: deals + cabins, meetings: n(counts.meetings),
   };
 };
 const addMetrics = (a, b) => Object.fromEntries(Object.keys(b).map((k) => [k, n(a[k]) + n(b[k])]));
@@ -282,6 +282,7 @@ const TREND_VIEWS = {
     { key: "visitsScheduled", label: "Scheduled", color: V.s1 },
     { key: "visitsCompleted", label: "Completed", color: V.s2 },
   ] },
+  meetings: { label: "Meetings", total: "meetings", series: [{ key: "meetings", label: "Meetings", color: V.s1 }] },
   closures: { label: "Closures", total: "closures", series: [
     { key: "deals", label: "Deals closed", color: V.s1 },
     { key: "cabins", label: "Cabins closed", color: V.s2 },

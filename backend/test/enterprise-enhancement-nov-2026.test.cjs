@@ -13,8 +13,8 @@ const { pathToFileURL } = require("node:url");
 const F = require("../src/services/enterpriseFinance.service");
 const E = require("../src/constants/enterprise.constants");
 const ent = require("../src/services/enterprise.service");
-const src = (p) => fs.readFileSync(path.join(__dirname, "..", "src", p), "utf8");
-const front = (p) => fs.readFileSync(path.join(__dirname, "..", "..", "frontend", "src", p), "utf8");
+const src = (p) => fs.readFileSync(path.join(__dirname, "..", "src", p), "utf8").replace(/\r\n/g, "\n");
+const front = (p) => fs.readFileSync(path.join(__dirname, "..", "..", "frontend", "src", p), "utf8").replace(/\r\n/g, "\n");
 const d = (s) => new Date(`${s}T00:00:00Z`);
 const day = (x) => (x ? new Date(x).toISOString().slice(0, 10) : null);
 

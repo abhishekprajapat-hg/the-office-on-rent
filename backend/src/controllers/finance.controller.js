@@ -1,5 +1,6 @@
 const financeService = require("../services/finance.service");
 const revenueService = require("../services/revenue.service");
+const financeBooksService = require("../services/financeBooks.service");
 const invoiceService = require("../services/coworkingInvoice.service");
 const paymentService = require("../services/coworkingPayment.service");
 const logger = require("../config/logger");
@@ -76,6 +77,16 @@ exports.getInvoice = async (req, res) => {
     return res.json({ invoice, payments: ledger?.payments || [] });
   } catch (error) {
     return handleControllerError(res, error, "getInvoice failed");
+  }
+};
+
+// The same period in BillStack's books; asked for on its own so a slow or
+// unreachable BillStack never holds up the CRM's own report.
+exports.getBooks = async (req, res) => {
+  try {
+    return res.json(await financeBooksService.getFinanceBooks({ companyId: req.user.companyId, query: req.query }));
+  } catch (error) {
+    return handleControllerError(res, error, "getBooks failed");
   }
 };
 

@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import ToastNotice from "../../components/ui/ToastNotice";
-import { getAllLeads, truncatedLeadsMessage } from "../../services/leadService";
+import { getLeadReport } from "../../services/leadService";
 import { toErrorMessage } from "../../utils/errorMessage";
 import AvatarFace from "../../components/ui/AvatarFace";
 
@@ -12,7 +12,7 @@ const RANGE_OPTIONS = [
   { key: "CUSTOM", label: "Custom" },
 ];
 
-const SITE_VISIT_STATUSES = new Set(["SITE_VISIT", "SITE_VISIT_SCHEDULED", "SITE_VISIT_OVERDUE"]);
+const SOURCE_LABELS = { META: "Meta ads", MANUAL: "Manual entry", WHATSAPP: "WhatsApp", WEBSITE: "Website", OTHER: "Other" };
 const LOST_REASON_LABELS = {
   NPC_1: "NPC 1",
   NPC_2: "NPC 2",
@@ -43,14 +43,6 @@ const parseLocalDateInput = (value) => {
   }
 
   return date;
-};
-
-const toDate = (value) => {
-  const localDate = parseLocalDateInput(value);
-  if (localDate) return localDate;
-
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
 };
 
 const toDateInputValue = (value) => {
@@ -112,21 +104,6 @@ const resolveRangeBounds = ({ rangeKey, customRange, offset = 0 }) => {
   return { start: null, end: null };
 };
 
-const getLeadRangeDate = (lead) => {
-  const status = String(lead?.status || "").toUpperCase();
-  if (status === "CLOSED" || status === "LOST" || status === "INVALID" || status === "REQUIREMENT_FULFILLED") {
-    return toDate(lead?.updatedAt || lead?.createdAt);
-  }
-  return toDate(lead?.createdAt);
-};
-
-const isInRange = (date, bounds) => {
-  if (!date) return false;
-  if (bounds.start && date < bounds.start) return false;
-  if (bounds.end && date > bounds.end) return false;
-  return true;
-};
-
 const formatPercent = (value, digits = 0) =>
   `${(Number(value) || 0).toFixed(digits).replace(/\.0+$/, "")}%`;
 
@@ -143,33 +120,22 @@ const formatCurrencyCompact = (value) => {
   }).format(amount);
 };
 
-const formatSignedDelta = (current, previous, { suffix = "%", inverse = false } = {}) => {
-  if (!Number.isFinite(previous) || previous <= 0) return { text: "No previous data", tone: "" };
+const changePercent = (current, previous) => (previous > 0 ? ((current - previous) / previous) * 100 : 0);
+
+const formatSignedDelta = (current, previous, { suffix = "%", inverse = false, known = true } = {}) => {
+  if (!known || !Number.isFinite(previous)) return { text: "No previous data", tone: "" };
   const change = current - previous;
   const tone = inverse ? (change <= 0 ? "up" : "down") : (change >= 0 ? "up" : "down");
   const symbol = change >= 0 ? "▲" : "▼";
   const absolute = Math.abs(change);
+  if ((suffix === "pt" ? absolute < 0.05 : absolute < 0.5)) return { text: "No change", tone: "" };
   const value = suffix === "pt"
     ? `${absolute.toFixed(1).replace(/\.0$/, "")}pt`
     : `${Math.round(absolute)}${suffix}`;
   return { text: `${symbol} ${value}`, tone };
 };
 
-const getLeadRevenue = (lead = {}) => {
-  const direct = Number(lead.brokerageReceived);
-  if (Number.isFinite(direct) && direct > 0) return direct;
-
-  const inventories = [
-    ...(lead.inventoryId ? [lead.inventoryId] : []),
-    ...(Array.isArray(lead.relatedInventoryIds) ? lead.relatedInventoryIds : []),
-  ];
-  return inventories.reduce((sum, inventory) => {
-    const saleDetails = inventory && typeof inventory === "object" ? inventory.saleDetails : null;
-    const total = Number(saleDetails?.totalAmount || inventory?.price || 0);
-    const remaining = Number(saleDetails?.remainingAmount || 0);
-    return sum + Math.max(0, total - remaining);
-  }, 0);
-};
+const versusPrevious = (delta) => (delta.text === "No previous data" ? "" : " vs previous period");
 
 const getInitials = (name = "") =>
   String(name || "Unassigned")
@@ -194,33 +160,11 @@ const downloadCsv = (filename, rows) => {
   URL.revokeObjectURL(url);
 };
 
-const buildSummary = (leadRows) => {
-  const received = leadRows.length;
-  const closedRows = leadRows.filter((lead) => String(lead.status || "").toUpperCase() === "CLOSED");
-  const visits = leadRows.filter((lead) => SITE_VISIT_STATUSES.has(String(lead.status || "").toUpperCase())).length;
-  const closeAges = closedRows
-    .map((lead) => {
-      const created = toDate(lead.createdAt);
-      const updated = toDate(lead.updatedAt || lead.createdAt);
-      if (!created || !updated) return null;
-      return Math.max(0, (updated - created) / (1000 * 60 * 60 * 24));
-    })
-    .filter((days) => Number.isFinite(days));
-  const revenue = closedRows.reduce((sum, lead) => sum + getLeadRevenue(lead), 0);
-  const metaRows = leadRows.filter((lead) => String(lead.source || "").toUpperCase() === "META");
-  const metaSpend = metaRows.reduce((sum, lead) => sum + Number(lead.adSpend || lead.campaignSpend || 0), 0);
+const EMPTY_PERIOD = { received: 0, visits: 0, closed: 0, revenue: 0, closedWithoutBrokerage: 0, averageDaysToClose: 0 };
 
-  return {
-    received,
-    closed: closedRows.length,
-    visits,
-    conversion: received > 0 ? (closedRows.length / received) * 100 : 0,
-    avgDaysToClose: closeAges.length
-      ? closeAges.reduce((sum, days) => sum + days, 0) / closeAges.length
-      : 0,
-    costPerLead: metaSpend > 0 && metaRows.length > 0 ? metaSpend / metaRows.length : null,
-    revenue,
-  };
+const toSummary = (period) => {
+  const row = { ...EMPTY_PERIOD, ...(period || {}) };
+  return { ...row, conversion: row.received > 0 ? (row.closed / row.received) * 100 : 0 };
 };
 
 // topSlot: the Reports page's tabs, drawn inside this page's own shell (change request 4).
@@ -238,116 +182,88 @@ const IntelligenceReports = ({ topSlot = null }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [leads, setLeads] = useState([]);
-
-  const loadReports = useCallback(async (silent = false) => {
-    try {
-      if (silent) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-
-      setError("");
-      const leadRows = await getAllLeads();
-      setLeads(Array.isArray(leadRows) ? leadRows : []);
-      if (leadRows?.truncated) setError(truncatedLeadsMessage(leadRows));
-    } catch (fetchError) {
-      setError(toErrorMessage(fetchError, "Failed to load reports"));
-      setLeads([]);
-    } finally {
-      setRefreshing(false);
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadReports(false);
-  }, [loadReports]);
+  // Every figure is counted on the server over all the leads this person can
+  // see (14 Dec 2026); the page used to add up a list that stopped at 5,000.
+  const [report, setReport] = useState(null);
+  const requestRef = useRef(0);
 
   const currentBounds = useMemo(
     () => resolveRangeBounds({ rangeKey, customRange }),
     [customRange, rangeKey],
   );
   const previousBounds = useMemo(
-    () => resolveRangeBounds({ rangeKey, customRange, offset: -1 }),
+    () => (rangeKey === "CUSTOM" ? null : resolveRangeBounds({ rangeKey, customRange, offset: -1 })),
     [customRange, rangeKey],
   );
 
-  const scopedLeads = useMemo(
-    () => leads.filter((lead) => isInRange(getLeadRangeDate(lead), currentBounds)),
-    [currentBounds, leads],
-  );
-  const previousLeads = useMemo(
-    () => rangeKey === "CUSTOM"
-      ? []
-      : leads.filter((lead) => isInRange(getLeadRangeDate(lead), previousBounds)),
-    [leads, previousBounds, rangeKey],
-  );
+  const loadReports = useCallback(async () => {
+    const request = requestRef.current + 1;
+    requestRef.current = request;
+    try {
+      setRefreshing(true);
+      setError("");
+      const next = await getLeadReport({ bounds: currentBounds, previousBounds });
+      // A slower answer for a range the person has already left is ignored.
+      if (requestRef.current === request) setReport(next);
+    } catch (fetchError) {
+      if (requestRef.current !== request) return;
+      setError(toErrorMessage(fetchError, "Failed to load reports"));
+      setReport(null);
+    } finally {
+      if (requestRef.current === request) {
+        setRefreshing(false);
+        setLoading(false);
+      }
+    }
+  }, [currentBounds, previousBounds]);
 
-  // Transfers stay countable after the lead moves on, so they read off the
-  // assignment history rather than the current stage.
-  const transferredLeadCount = useMemo(
-    () => scopedLeads.filter((lead) => lead.assignmentHistory?.some((entry) => entry.action === "MANUAL_TRANSFER")).length,
-    [scopedLeads],
-  );
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
 
-  const summary = useMemo(() => buildSummary(scopedLeads), [scopedLeads]);
-  const previousSummary = useMemo(() => buildSummary(previousLeads), [previousLeads]);
+  const transferredLeadCount = Number(report?.transferred || 0);
+  const summary = useMemo(() => toSummary(report?.current), [report]);
+  const previousSummary = useMemo(() => toSummary(report?.previous), [report]);
 
   const statRows = useMemo(() => {
-    const leadsDelta = formatSignedDelta(summary.received, previousSummary.received);
-    const conversionDelta = formatSignedDelta(summary.conversion, previousSummary.conversion, { suffix: "pt" });
-    const daysDelta = formatSignedDelta(summary.avgDaysToClose, previousSummary.avgDaysToClose, {
+    const leadsDelta = formatSignedDelta(changePercent(summary.received, previousSummary.received), 0, { known: previousSummary.received > 0 });
+    const conversionDelta = formatSignedDelta(summary.conversion, previousSummary.conversion, { suffix: "pt", known: previousSummary.received > 0 });
+    const daysDelta = formatSignedDelta(summary.averageDaysToClose, previousSummary.averageDaysToClose, {
       suffix: " days",
       inverse: true,
+      known: summary.closed > 0 && previousSummary.closed > 0,
     });
-    const revenueDelta = formatSignedDelta(summary.revenue, previousSummary.revenue);
+    const revenueDelta = formatSignedDelta(changePercent(summary.revenue, previousSummary.revenue), 0, { known: previousSummary.revenue > 0 });
 
     return [
-      { key: "Leads received", value: summary.received, delta: leadsDelta, detail: "vs previous period" },
-      { key: "Conversion", value: formatPercent(summary.conversion, 1), delta: conversionDelta, detail: "vs previous period" },
-      { key: "Avg. days to close", value: Math.round(summary.avgDaysToClose), delta: daysDelta, detail: daysDelta.tone === "down" ? "slower" : "faster" },
+      { key: "Leads received", value: summary.received, delta: leadsDelta, detail: versusPrevious(leadsDelta) },
+      { key: "Conversion", value: formatPercent(summary.conversion, 1), delta: conversionDelta, detail: versusPrevious(conversionDelta) },
+      { key: "Avg. days to close", value: summary.closed ? Math.round(summary.averageDaysToClose) : "-", delta: daysDelta, detail: daysDelta.tone ? (daysDelta.tone === "down" ? " slower" : " faster") : versusPrevious(daysDelta) },
+      // The CRM holds no ad spend, so there is nothing to work this out from yet.
+      { key: "Cost per lead", value: "-", detail: "Ad spend is not in the CRM" },
       {
-        key: "Cost per lead",
-        value: summary.costPerLead === null ? "-" : formatCurrencyCompact(summary.costPerLead),
-        detail: "Meta campaigns only",
+        key: "Revenue",
+        value: formatCurrencyCompact(summary.revenue),
+        delta: revenueDelta,
+        detail: summary.closedWithoutBrokerage
+          ? `brokerage received; not entered on ${summary.closedWithoutBrokerage} closed deal${summary.closedWithoutBrokerage === 1 ? "" : "s"}`
+          : "brokerage received, vs previous period",
       },
-      { key: "Revenue", value: formatCurrencyCompact(summary.revenue), delta: revenueDelta, detail: "vs previous period" },
     ];
   }, [previousSummary, summary]);
 
   const monthlyBars = useMemo(() => {
-    const now = new Date();
-    const months = Array.from({ length: 6 }, (_, index) =>
-      new Date(now.getFullYear(), now.getMonth() - 5 + index, 1),
-    );
-    const rows = months.map((month) => {
-      const start = new Date(month.getFullYear(), month.getMonth(), 1);
-      const end = endOfDay(new Date(month.getFullYear(), month.getMonth() + 1, 0));
-      const rowsInMonth = leads.filter((lead) => isInRange(getLeadRangeDate(lead), { start, end }));
-      const closed = rowsInMonth.filter((lead) => String(lead.status || "").toUpperCase() === "CLOSED").length;
-      return {
-        label: month.toLocaleString("en-IN", { month: "short" }),
-        leads: rowsInMonth.length,
-        closed,
-      };
-    });
+    const rows = (report?.monthly || []).map((month) => ({ label: month.label, leads: month.received, closed: month.closed }));
     const max = Math.max(...rows.map((row) => row.leads), 1);
     return rows.map((row) => ({
       ...row,
       leadHeight: Math.max(8, Math.round((row.leads / max) * 100)),
-      closedHeight: Math.max(6, Math.round((row.closed / max) * 100)),
+      closedHeight: Math.max(6, Math.min(100, Math.round((row.closed / max) * 100))),
     }));
-  }, [leads]);
+  }, [report]);
 
   const sourceMix = useMemo(() => {
-    const rows = new Map();
-    scopedLeads.forEach((lead) => {
-      const source = String(lead.source || "OTHER").trim().toUpperCase();
-      const label = source === "META" ? "Meta ads" : source === "MANUAL" ? "Manual entry" : source === "WHATSAPP" ? "WhatsApp" : source === "WEBSITE" ? "Website" : source || "Other";
-      rows.set(label, (rows.get(label) || 0) + 1);
-    });
+    const rows = new Map((report?.sources || []).map((row) => [SOURCE_LABELS[row.source] || row.source, row.count]));
 
     const total = [...rows.values()].reduce((sum, value) => sum + value, 0);
     const colors = ["var(--b500)", "var(--vi500)", "var(--ok500)", "var(--wa500)", "var(--muted)"];
@@ -365,47 +281,21 @@ const IntelligenceReports = ({ topSlot = null }) => {
         ? `conic-gradient(${list.map((row) => `${row.color} ${row.start}% ${row.end}%`).join(", ")})`
         : "conic-gradient(var(--line) 0 100%)",
     };
-  }, [scopedLeads]);
+  }, [report]);
 
   const executiveRows = useMemo(() => {
-    const rows = new Map();
-    scopedLeads.forEach((lead) => {
-      const assignee = lead.assignedTo || lead.assignedExecutive || lead.createdBy;
-      const key = String(assignee?._id || assignee?.email || "unassigned");
-      const name = assignee?.name || "Unassigned";
-      const current = rows.get(key) || { key, name, profileImageUrl: assignee?.profileImageUrl || "", leads: 0, visits: 0, closed: 0 };
-      const status = String(lead.status || "").toUpperCase();
-      current.leads += 1;
-      if (SITE_VISIT_STATUSES.has(status)) current.visits += 1;
-      if (status === "CLOSED") current.closed += 1;
-      rows.set(key, current);
-    });
-
-    return [...rows.values()]
-      .map((row) => ({
-        ...row,
-        conversion: row.leads > 0 ? (row.closed / row.leads) * 100 : 0,
-      }))
-      .sort((left, right) => right.closed - left.closed || right.visits - left.visits || right.leads - left.leads)
+    return (report?.people || [])
+      .map((row) => ({ ...row, conversion: row.leads > 0 ? (row.closed / row.leads) * 100 : 0 }))
       .slice(0, 5);
-  }, [scopedLeads]);
+  }, [report]);
 
   const lostRows = useMemo(() => {
-    const rows = new Map();
-    scopedLeads.forEach((lead) => {
-      const status = String(lead.status || "").toUpperCase();
-      const label = LOST_REASON_LABELS[status];
-      if (!label) return;
-      rows.set(label, (rows.get(label) || 0) + 1);
-    });
-
-    const list = [...rows.entries()]
-      .map(([label, count]) => ({ label, count }))
-      .sort((left, right) => right.count - left.count)
+    const list = (report?.lost || [])
+      .map((row) => ({ label: LOST_REASON_LABELS[row.status] || row.status, count: row.count }))
       .slice(0, 5);
     const max = Math.max(...list.map((row) => row.count), 1);
     return list.map((row) => ({ ...row, width: Math.max(8, Math.round((row.count / max) * 100)) }));
-  }, [scopedLeads]);
+  }, [report]);
 
   const handleExportCsv = () => {
     const rows = [
@@ -413,9 +303,9 @@ const IntelligenceReports = ({ topSlot = null }) => {
       ["Summary", "Leads received", summary.received],
       ["Summary", "Transferred leads", transferredLeadCount],
       ["Summary", "Conversion", formatPercent(summary.conversion, 1)],
-      ["Summary", "Avg. days to close", Math.round(summary.avgDaysToClose)],
-      ["Summary", "Cost per lead", summary.costPerLead === null ? "" : Math.round(summary.costPerLead)],
-      ["Summary", "Revenue", summary.revenue],
+      ["Summary", "Deals closed", summary.closed],
+      ["Summary", "Avg. days to close", summary.closed ? Math.round(summary.averageDaysToClose) : ""],
+      ["Summary", "Revenue (brokerage received)", summary.revenue],
       ...executiveRows.map((row) => [
         "Executive performance",
         row.name,
@@ -444,7 +334,7 @@ const IntelligenceReports = ({ topSlot = null }) => {
       {topSlot ? <div className="mb-4">{topSlot}</div> : null}
 
       <section className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-        <strong>{transferredLeadCount} transferred leads</strong> in this period. Transfer history is retained separately from the current lead stage.
+        <strong>{transferredLeadCount} transferred lead{transferredLeadCount === 1 ? "" : "s"}</strong> in this period: handed from one person to another, whatever stage they are at now.
       </section>
       <div className="reports-toolbar">
         <div className="reports-seg">
@@ -492,7 +382,7 @@ const IntelligenceReports = ({ topSlot = null }) => {
             type="button"
             className="reports-btn reports-btn-sec reports-btn-sm"
             disabled={refreshing}
-            onClick={() => loadReports(true)}
+            onClick={() => loadReports()}
           >
             <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
             Refresh

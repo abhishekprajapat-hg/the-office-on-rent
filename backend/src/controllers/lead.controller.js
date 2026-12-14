@@ -8,6 +8,7 @@ const LeadStatusRequest = require("../models/LeadStatusRequest");
 const logger = require("../config/logger");
 const { sendMongooseError } = require("../utils/mongooseError");
 const { createHttpError } = require("../utils/httpError");
+const { closedOn, closedOnExpr } = require("../utils/leadClosing");
 const { hasUnpaidPartialCollection, shouldClearTerminalFollowUp } = require("../utils/leadFollowUp");
 const { LEGACY_LEAD_STATUSES } = require("../utils/legacyLeadStatuses");
 const { resolveAccessProfile } = require("../services/access.service");
@@ -1084,6 +1085,14 @@ const applyLeadListFilters = (query, rawQuery = {}) => {
     query.status = status;
   }
 
+  // Several statuses at once, e.g. the open ones a field or calendar page needs.
+  const statuses = String(rawQuery.statuses || "").split(",").map((value) => normalizeLeadStatusValue(value)).filter(Boolean);
+  if (statuses.length) {
+    const unknown = statuses.find((value) => !LEAD_STATUS_VALUES.includes(value));
+    if (unknown) throw createHttpError(400, `Invalid status filter: ${unknown}`);
+    addLeadAndClause(query, { status: { $in: statuses } });
+  }
+
   const source = normalizeEnumValue(rawQuery.source);
   if (["META", "MANUAL", "WHATSAPP", "WEBSITE"].includes(source)) {
     query.source = source;
@@ -1965,7 +1974,9 @@ const parsePerformanceRange = (query = {}) => {
   return { error: "Invalid range value" };
 };
 
+// A closed deal sits on its closing date; anything else on its last activity.
 const getLeadTimelineDate = (lead) => {
+  if (String(lead?.status || "").toUpperCase() === "CLOSED") return closedOn(lead);
   const raw = lead?.updatedAt || lead?.createdAt;
   if (!raw) return null;
   const parsed = new Date(raw);
@@ -2025,7 +2036,7 @@ const buildCompanyPerformanceOverview = ({
     }
 
     if (String(lead.status || "").toUpperCase() === "CLOSED") {
-      const closedIdx = findWeekBucketIndex(lead.updatedAt || lead.createdAt, weekBuckets);
+      const closedIdx = findWeekBucketIndex(closedOn(lead), weekBuckets);
       if (closedIdx >= 0) {
         weekBuckets[closedIdx].closed += 1;
       }
@@ -3793,7 +3804,7 @@ const buildLeadSummaryPipeline = (match, clock) => [
       ],
       closedByMonth: [
         { $match: { status: "CLOSED" } },
-        { $addFields: { closedOn: { $ifNull: ["$brokerageClosedAt", "$updatedAt"] } } },
+        { $addFields: { closedOn: closedOnExpr } },
         { $match: { closedOn: { $gte: clock.since } } },
         {
           $group: {
@@ -3892,6 +3903,27 @@ exports.getLeadSummary = async (req, res) => {
 };
 
 /*
+ * GET /leads/report-summary?from&to&previousFrom&previousTo (ISO instants) -
+ * the Sales analytics figures, over the same scope and filters as the lead list.
+ */
+exports.getLeadReportSummary = async (req, res) => {
+  try {
+    const query = await buildLeadQueryForUser(req.user);
+    if (!query) return res.status(403).json({ message: "Access denied" });
+    const report = await require("../services/leadReport.service").getLeadReport({
+      match: Lead.find(query).cast(Lead),
+      companyId: req.user.companyId,
+      query: req.query || {},
+      clock: buildSummaryClock(parseTzOffsetMinutes(req.query?.tzOffsetMinutes)),
+    });
+    return res.json({ report });
+  } catch (error) {
+    logger.error({ requestId: req.requestId || null, error: error.message, message: "getLeadReportSummary failed" });
+    return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : "Server error" });
+  }
+};
+
+/*
  * GET /leads/team-summary - lead count and status split per assigned employee,
  * across every lead in the caller's scope (same scope + filters as GET /).
  * The Pipeline "My team" tab used to count the one page of leads the browser
@@ -3906,9 +3938,17 @@ exports.getLeadTeamSummary = async (req, res) => {
     applyLeadListFilters(query, req.query || {});
     const match = Lead.find(query).cast(Lead);
 
-    const rows = await Lead.aggregate([
-      { $match: match },
-      { $group: { _id: { assignedTo: "$assignedTo", status: "$status" }, count: { $sum: 1 } } },
+    // ?creators=1 adds a count per person who added the lead (My Team counts a
+    // channel partner by the leads they brought in, 14 Dec 2026).
+    const wantCreators = String(req.query?.creators || "") === "1";
+    const [rows, creatorRows] = await Promise.all([
+      Lead.aggregate([
+        { $match: match },
+        { $group: { _id: { assignedTo: "$assignedTo", status: "$status" }, count: { $sum: 1 } } },
+      ]),
+      wantCreators
+        ? Lead.aggregate([{ $match: match }, { $group: { _id: "$createdBy", count: { $sum: 1 } } }])
+        : [],
     ]);
 
     const byUser = new Map();
@@ -3953,7 +3993,12 @@ exports.getLeadTeamSummary = async (req, res) => {
       })
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
-    return res.json({ members, unassigned, totalLeads });
+    return res.json({
+      members,
+      unassigned,
+      totalLeads,
+      ...(wantCreators ? { creators: creatorRows.filter((row) => row._id).map((row) => ({ userId: String(row._id), total: row.count })) } : {}),
+    });
   } catch (error) {
     logger.error({
       requestId: req.requestId || null,
@@ -4184,7 +4229,7 @@ exports.getCompanyPerformanceOverview = async (req, res) => {
       : { companyId: req.user.companyId, _id: null };
 
     const leadRows = await Lead.find(leadScopeQuery)
-      .select("_id status createdAt updatedAt assignedTo")
+      .select("_id status createdAt updatedAt brokerageClosedAt assignedTo")
       .populate({ path: "assignedTo", select: "name role profileImageUrl" })
       .lean();
 

@@ -1,7 +1,7 @@
-import { dashboardStageOf } from "../../components/crm/leadStatusSteps";
+import { dashboardStageOf } from "../../components/crm/leadStatusSteps.js";
 
 const CLOSED_STATUSES = new Set(["CLOSED", "LOST", "INVALID", "REQUIREMENT_FULFILLED"]);
-const VISIT_STATUSES = new Set(["SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE"]);
+export const VISIT_STATUSES = new Set(["SITE_VISIT_SCHEDULED", "SITE_VISIT", "SITE_VISIT_OVERDUE"]);
 const NEGOTIATION_STATUSES = new Set(["INTERESTED", "REQUESTED"]);
 const FIELD_STAGE = { NEW: "created", CONTACTED: "contacted", INTERESTED: "interested", SITE_VISIT: "interested", REQUESTED: "interested", CLOSED: "closed", OTHER: "lost" };
 

@@ -56,6 +56,8 @@ const ROUTES = [
   "/daily-reports/me/today",
   "/database/meta",
   "/enterprise/meta",
+  "/finance/revenue",
+  "/finance/books",
 ];
 
 test("every API router is mounted under both /api and /api/client", async () => {

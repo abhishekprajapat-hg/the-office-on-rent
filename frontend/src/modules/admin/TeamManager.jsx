@@ -10,7 +10,7 @@ import {
   rebalanceExecutives,
   updateChannelPartnerInventoryAccess,
 } from "../../services/userService";
-import { getAllLeads } from "../../services/leadService";
+import { getLeadTeamSummary } from "../../services/leadService";
 import { getCustomRoles, createCustomRole, updateCustomRole, deleteCustomRole } from "../../services/roleService";
 import { deleteOutcomeMessage, isDeleteApprovalPending } from "../../services/deleteRequestService";
 import { toErrorMessage } from "../../utils/errorMessage";
@@ -131,7 +131,9 @@ const TeamManager = ({ theme = "light" }) => {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [accessEmployee, setAccessEmployee] = useState(null);
-  const [leads, setLeads] = useState([]);
+  // Lead counts per person, counted on the server (14 Dec 2026): adding up a
+  // downloaded lead list stopped at 5,000 leads.
+  const [leadCounts, setLeadCounts] = useState({ total: 0, assigned: new Map(), created: new Map() });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -463,37 +465,24 @@ const TeamManager = ({ theme = "light" }) => {
 
     users.forEach((user) => {
       const userId = String(user._id);
-      let relevantLeads = [];
+      let total;
 
       if (EXECUTIVE_ROLES.includes(user.role)) {
-        relevantLeads = leads.filter(
-          (lead) => getEntityId(lead.assignedTo) === userId,
-        );
+        total = leadCounts.assigned.get(userId) || 0;
       } else if (MANAGEMENT_ROLES.includes(user.role)) {
-        const teamExecIds = getExecutiveIdsForLeader(userId);
-        relevantLeads = leads.filter((lead) =>
-          teamExecIds.includes(getEntityId(lead.assignedTo)),
-        );
+        total = [...new Set(getExecutiveIdsForLeader(userId))]
+          .reduce((sum, id) => sum + (leadCounts.assigned.get(id) || 0), 0);
       } else if (user.role === "ADMIN") {
-        relevantLeads = leads;
+        total = leadCounts.total;
       } else {
-        relevantLeads = leads.filter(
-          (lead) => getEntityId(lead.createdBy) === userId,
-        );
+        total = leadCounts.created.get(userId) || 0;
       }
 
-      const converted = relevantLeads.filter(
-        (lead) => lead.status === "CLOSED",
-      ).length;
-
-      statsByUserId[userId] = {
-        total: relevantLeads.length,
-        converted,
-      };
+      statsByUserId[userId] = { total };
     });
 
     return statsByUserId;
-  }, [users, leads]);
+  }, [users, leadCounts]);
 
   const loadData = async () => {
     try {
@@ -505,14 +494,18 @@ const TeamManager = ({ theme = "light" }) => {
         : Promise.resolve([]);
       const [userData, leadData, deleteRequests, roleData] = await Promise.all([
         getUsers(),
-        getAllLeads(),
+        getLeadTeamSummary({ creators: 1 }),
         requestPromise,
         // Admin-only endpoint; a manager opening this page still gets the list.
         canUseAdminTools ? getCustomRoles().catch(() => ({ roles: [] })) : Promise.resolve({ roles: [] }),
       ]);
       setCustomRoles((roleData?.roles || []).filter((row) => row.isActive !== false));
       setUsers(userData.users || []);
-      setLeads(Array.isArray(leadData) ? leadData : []);
+      setLeadCounts({
+        total: Number(leadData?.totalLeads || 0),
+        assigned: new Map((leadData?.members || []).map((row) => [String(row.userId), Number(row.total || 0)])),
+        created: new Map((leadData?.creators || []).map((row) => [String(row.userId), Number(row.total || 0)])),
+      });
       setDeleteRequestsCount(Array.isArray(deleteRequests) ? deleteRequests.length : 0);
     } catch (err) {
       setError(toErrorMessage(err, "Failed to load users"));
@@ -867,7 +860,7 @@ const TeamManager = ({ theme = "light" }) => {
                 </tr>
               ) : (
                 filteredUsers.map((user) => {
-                  const userStats = leadStats[String(user._id)] || { total: 0, converted: 0 };
+                  const userStats = leadStats[String(user._id)] || { total: 0 };
                   const isSelf = String(user._id) === String(currentUserId);
                   const cannotUseRoute = ![
                     "ADMIN",

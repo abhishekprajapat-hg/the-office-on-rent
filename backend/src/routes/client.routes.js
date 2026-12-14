@@ -31,6 +31,7 @@ router.use("/delete-requests", require("./deleteRequest.routes"));
 router.use("/push", require("./push.routes"));
 router.use("/tasks", require("./task.routes"));
 router.use("/daily-reports", require("./dailyReport.routes"));
+router.use("/finance", require("./finance.routes"));
 router.use("/coworking", require("./coworkingAccess.routes"));
 router.use("/access", require("./accessControl.routes"));
 router.use('/billing', require('./billstack.routes'));

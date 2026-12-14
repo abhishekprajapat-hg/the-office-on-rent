@@ -84,6 +84,13 @@ router.get(
   leadController.getLeadSummary
 );
 
+// Sales analytics figures for a period, counted in the database (14 Dec 2026).
+router.get(
+  "/report-summary",
+  authMiddleware.protect,
+  leadController.getLeadReportSummary
+);
+
 // Per-employee lead counts for the Pipeline "My team" tab (same scope + filters as GET /).
 router.get(
   "/team-summary",
