@@ -5,7 +5,7 @@ import { WINGS } from "../cabinData";
 import CabinTile from "./CabinTile";
 
 /*
- * The 65 cabins straightened out into wings.
+ * The 64 cabins straightened out into wings.
  *
  * The plan view answers "which cabin, and where"; this one answers "what is
  * still free" without making anyone read a drawing. Cabins run in plan order

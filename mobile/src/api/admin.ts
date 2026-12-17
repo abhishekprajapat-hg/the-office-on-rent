@@ -63,6 +63,8 @@ export type AttendancePolicy = {
   notes?: string;
   /* Work calendar (16 Oct 2026, 4.2/4.4): null switches the half-day cutoff off. */
   halfDayCheckInCutoffMinutes?: number | null;
+  /* Checking in after this minute of the day is late; set by an admin or manager. */
+  lateCheckInCutoffMinutes?: number;
   holidays?: { date: string; name: string }[];
 };
 export const getAttendancePolicy = async () => (await api.get<{ policy: AttendancePolicy }>("/attendance/policy")).data?.policy;

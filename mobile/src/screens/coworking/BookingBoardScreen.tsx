@@ -15,7 +15,7 @@ import { useTheme } from "../../theme/ThemeProvider";
 import { ActionSheet, Body, Button, Card, ErrorState, Field, FilterBar, HeaderButton, Icon, InlineError, Loading, ProgressBar, Segmented, Text } from "../../ui";
 
 /*
- * Web: modules/coworking/booking/BookingBoard. The 65 cabins of the floor by
+ * Web: modules/coworking/booking/BookingBoard. The 64 cabins of the floor by
  * wing or on the plan; tap a cabin to open it, or switch on "Select cabins" to
  * pick vacant ones and onboard a client into all of them at once. Filters dim
  * rather than remove, as on web, so the floor never shows gaps.

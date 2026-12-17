@@ -50,7 +50,7 @@ export const AttendanceHistoryScreen = () => {
   const [y, m] = month.split("-").map(Number);
   const policy = data?.attendance?.policy;
   const late = (data?.attendance?.days || []).filter((day) => day.isLateCheckIn || String(day.status).toUpperCase() === "LATE");
-  const graceEnd = policy && typeof policy.shiftStartMinutes === "number" ? policy.shiftStartMinutes + (policy.graceMinutes || 0) : null;
+  const graceEnd = policy && typeof policy.lateCheckInCutoffMinutes === "number" ? policy.lateCheckInCutoffMinutes : policy && typeof policy.shiftStartMinutes === "number" ? policy.shiftStartMinutes + (policy.graceMinutes || 0) : null;
   const minutesPast = (iso?: string | null) => {
     if (!iso || graceEnd === null) return null;
     const date = new Date(iso);

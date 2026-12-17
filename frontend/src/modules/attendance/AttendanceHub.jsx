@@ -742,7 +742,8 @@ const AttendanceHub = () => {
   const allOn = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
   const adminPolicy = attendancePolicy || adminData.policy || {};
   const fullDay = Number(adminPolicy.fullDayMinutes || 0) || 540;
-  const graceTill = Number.isFinite(Number(adminPolicy.shiftStartMinutes)) ? Number(adminPolicy.shiftStartMinutes) + Number(adminPolicy.graceMinutes || 0) : null;
+  // Late is decided by the company's own late check-in time (set under Late, half day & holidays).
+  const graceTill = Number.isFinite(Number(adminPolicy.lateCheckInCutoffMinutes)) ? Number(adminPolicy.lateCheckInCutoffMinutes) : Number.isFinite(Number(adminPolicy.shiftStartMinutes)) ? Number(adminPolicy.shiftStartMinutes) + Number(adminPolicy.graceMinutes || 0) : null;
   const workedRows = teamRows.map((row) => Number(row.attendance?.workedMinutes || 0)).filter((m) => m > 0);
   const avgHours = workedRows.length ? (workedRows.reduce((s, m) => s + m, 0) / workedRows.length / 60).toFixed(1) : "0.0";
   const pendingApprovals = adminLeaveRequests.filter((row) => row.status === "PENDING");
@@ -751,6 +752,7 @@ const AttendanceHub = () => {
   const policyRows = [
     ["geofence", LocateFixed, "Geofence", adminPolicy.geofenceEnabled ? `On · ${Number(adminPolicy.officeRadiusMeters || 200)} m around main office` : "Off · check-in from anywhere"],
     ["offices", Building2, "Other offices", officeSummary ? (officeSummary.length ? `${officeSummary.length} office${officeSummary.length === 1 ? "" : "s"} · ${officeSummary[0].name || "Unnamed"}` : "None added") : "Main office only"],
+    ["calendar", AlarmClock, "Late check-in after", minutesToClock(Number(adminPolicy.lateCheckInCutoffMinutes ?? 630))],
     ["calendar", Clock, "Half-day cutoff", adminPolicy.halfDayCheckInCutoffMinutes === null || adminPolicy.halfDayCheckInCutoffMinutes === undefined ? "Off" : minutesToClock(adminPolicy.halfDayCheckInCutoffMinutes)],
     ["calendar", Sun, "Company holidays", upcomingHoliday ? `${upcomingHoliday.name || "Holiday"} · ${formatDateShort(upcomingHoliday.date)}` : `${(adminPolicy.holidays || []).length} set`],
   ];
@@ -1279,9 +1281,9 @@ const AttendanceHub = () => {
         </Sheet>
       ) : null}
       {sheet === "calendar" && attendancePolicy ? (
-        <Sheet title="Half day & holidays" onClose={() => setSheet("")}>
+        <Sheet title="Late, half day & holidays" onClose={() => setSheet("")}>
           <WorkCalendarPanel
-            key={`work-calendar-${attendancePolicy.halfDayCheckInCutoffMinutes}-${(attendancePolicy.holidays || []).length}`}
+            key={`work-calendar-${attendancePolicy.lateCheckInCutoffMinutes}-${attendancePolicy.halfDayCheckInCutoffMinutes}-${(attendancePolicy.holidays || []).length}`}
             policy={attendancePolicy}
             onSaved={(next) => next && setAttendancePolicy(next)}
             cardClass="rounded-[18px] border border-[var(--g-line)] bg-[var(--g-glass)]"

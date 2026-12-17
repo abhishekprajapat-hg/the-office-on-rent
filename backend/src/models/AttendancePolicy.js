@@ -72,6 +72,9 @@ const attendancePolicySchema = new mongoose.Schema(
     // day makes the day a half day - and only a half day, never also "late".
     // 840 = 2:00 PM. null switches the cutoff off.
     halfDayCheckInCutoffMinutes: { type: Number, min: 0, max: 1439, default: 840 },
+    // Checking in after this minute of the day marks the employee late. Set by
+    // an admin or manager from the attendance settings. 630 = 10:30 AM.
+    lateCheckInCutoffMinutes: { type: Number, min: 0, max: 1439, default: 630 },
     // Company holidays (4.4): paid days off for everybody.
     holidays: {
       type: [{ date: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ }, name: { type: String, trim: true, maxlength: 80 }, _id: false }],

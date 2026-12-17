@@ -1,6 +1,6 @@
 /*
  * Cabin catalogue for the booking board, transcribed from the supplied plan
- * (Office_on_Rent_Renamed_Cabins_Reversed): 65 cabins across four wings, plus
+ * (Office_on_Rent_Renamed_Cabins_Reversed): 64 cabins across four wings, plus
  * the shared rooms that give the map its orientation.
  *
  * This module contains the shared cabin labels, capacities, wing grouping, and
@@ -12,7 +12,7 @@ export const CABIN_SEATS = {
   A1: 4, A2: 4, A3: 4, A4: 2, A5: 6, A6: 4, A7: 6, A8: 4, A9: 6,
   A10: 6, A11: 6, A12: 4, A13: 8, A14: 8, A15: 4, A16: 4, A17: 4, A18: 4,
   B1: 4, B2: 4, B3: 4, B4: 4, B5: 4, B6: 4, B7: 10, B8: 4, B9: 4, B10: 4, B11: 4,
-  B12: 6, B13: 6, B14: 6, B15: 4, B16: 8, B17: 8, B18: 4, B19: 4, B20: 4, B21: 4, B22: 4,
+  B12: 6, B13: 6, B14: 6, B15: 4, B16: 8, B17: 8, B18: 4, B19: 4, B20: 4, B21: 4,
   C1: 4, C2: 4, C3: 4, C4: 4, C5: 4, C6: 6, C7: 4, C8: 4, C9: 4, C10: 4, C11: 4, C12: 4,
   C13: 6, C14: 4, C15: 4, C16: 5, C17: 4, C18: 8, C19: 4, C20: 4, C21: 4, C22: 4, C23: 4,
   // D1/D2 sit beside the conference room and carry no seat label on the plan.

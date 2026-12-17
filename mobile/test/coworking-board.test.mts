@@ -26,9 +26,10 @@ const fresh = (): BoardState => {
 };
 const terms = { startDate: "2026-10-01T00:00:00.000Z", termMonths: 12, rent: 60000, depositMonths: 2, lockInMonths: 6, noticePeriodDays: 30, tokenAmount: 10000 };
 
-test("the floor is 65 cabins in four wings, each on the plan", () => {
+test("the floor is 64 cabins in four wings, each on the plan", () => {
   const cabins = emptyInventory();
-  assert.equal(cabins.length, 65);
+  assert.equal(cabins.length, 64);
+  assert.equal(cabins.some((cabin) => cabin.code === "B22"), false);
   assert.deepEqual([...new Set(cabins.map((cabin) => cabin.wing))], ["A", "B", "C", "D"]);
   assert.equal(cabins.find((cabin) => cabin.code === "B7")?.seats, 10);
   assert.equal(cabins.find((cabin) => cabin.code === "C13")?.label, "C-13");
@@ -132,7 +133,7 @@ test("lapsed holds are swept and logged; derived days are not saved", () => {
   const stored = stripDerived(decorated);
   assert.equal("endsInDays" in stored.find((c) => c.code === "A1")!.contract!, false);
   assert.equal("vacantDays" in stored[0]!, false);
-  assert.equal(hydrate(null).cabins.length, 65);
+  assert.equal(hydrate(null).cabins.length, 64);
   assert.equal(hydrate({ cabins: [{ code: "A1", status: "VACANT" } as never], activity: [] }).cabins[0]!.previousClients.length, 0);
 });
 
@@ -142,7 +143,7 @@ test("summary, directory, birthdays and CSV", () => {
   const cabins = decorate(state.cabins);
   const summary = summarize(cabins);
   assert.equal(summary.letCabins, 2);
-  assert.equal(summary.percent, Math.round((2 / 65) * 100));
+  assert.equal(summary.percent, Math.round((2 / 64) * 100));
   assert.equal(summary.freeingSoon.length, 1);
   assert.equal(clientsFrom(cabins).length, 2);
   const soon = upcomingBirthdays([{ dateOfBirth: "1990-10-16" }, { dateOfBirth: "1990-12-25" }], new Date("2026-10-15T06:00:00Z"));

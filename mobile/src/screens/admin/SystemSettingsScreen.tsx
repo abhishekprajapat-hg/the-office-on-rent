@@ -50,8 +50,9 @@ export const SystemSettingsScreen = ({ route, navigation }: RootScreenProps<"Sys
     setSaving(true);
     setError(null);
     try {
-      const { shiftStartMinutes, shiftEndMinutes, graceMinutes, halfDayMinutes, fullDayMinutes, weeklyOffDays, allowCheckoutDuringBreak, geofenceEnabled, officeRadiusMeters } = draft;
-      await updateAttendancePolicy({ shiftStartMinutes, shiftEndMinutes, graceMinutes, halfDayMinutes, fullDayMinutes, weeklyOffDays, allowCheckoutDuringBreak, geofenceEnabled, officeRadiusMeters });
+      // Send the whole policy: the server fills anything left out with its
+      // default, which would wipe holidays and the half-day/late times.
+      await updateAttendancePolicy({ ...draft });
       setSaved(true);
       policy.reload();
     } catch (err) {
@@ -128,7 +129,7 @@ export const SystemSettingsScreen = ({ route, navigation }: RootScreenProps<"Sys
               onChangeText={(value) => set({ fullDayMinutes: Math.round((Number(value) || 0) * 60) })}
               keyboardType="decimal-pad"
               suffix="hours"
-              hint={`Late after ${clock(draft.shiftStartMinutes + draft.graceMinutes)} · half day under ${hours(draft.halfDayMinutes)}`}
+              hint={`Late after ${clock(typeof draft.lateCheckInCutoffMinutes === "number" ? draft.lateCheckInCutoffMinutes : draft.shiftStartMinutes + draft.graceMinutes)} (set under Holidays & late) · half day under ${hours(draft.halfDayMinutes)}`}
             />
             <GroupLabel>Weekly off</GroupLabel>
             <MultiSelect

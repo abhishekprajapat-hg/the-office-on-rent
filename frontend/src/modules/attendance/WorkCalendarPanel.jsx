@@ -10,10 +10,12 @@ const toMinutes = (time) => {
 };
 
 /*
- * Half-day cutoff and company holidays (requirements 16 Oct 2026, 4.2/4.4).
- * Saved with the rest of the attendance policy.
+ * Late check-in time, half-day cutoff and company holidays (requirements
+ * 16 Oct 2026, 4.2/4.4). Saved with the rest of the attendance policy; only
+ * admins and managers can open this panel or save it.
  */
 const WorkCalendarPanel = ({ policy, onSaved, cardClass, cardHeaderClass, fieldClass, primaryButtonClass }) => {
+  const [lateCutoff, setLateCutoff] = useState(toTime(policy?.lateCheckInCutoffMinutes ?? 630));
   const [cutoff, setCutoff] = useState(toTime(policy?.halfDayCheckInCutoffMinutes ?? 840));
   const [holidays, setHolidays] = useState(() => (policy?.holidays || []).map((h) => ({ ...h })));
   const [draft, setDraft] = useState({ date: "", name: "" });
@@ -21,9 +23,19 @@ const WorkCalendarPanel = ({ policy, onSaved, cardClass, cardHeaderClass, fieldC
   const [message, setMessage] = useState("");
 
   const save = async () => {
+    const lateMinutes = toMinutes(lateCutoff);
+    const halfDayMinutes = cutoff ? toMinutes(cutoff) : null;
+    if (lateMinutes === null) {
+      setMessage("Set the late check-in time");
+      return;
+    }
+    if (halfDayMinutes !== null && lateMinutes >= halfDayMinutes) {
+      setMessage("Late check-in time must be earlier than the half-day cutoff");
+      return;
+    }
     setSaving(true); setMessage("");
     try {
-      const result = await updateAttendancePolicy({ ...(policy || {}), halfDayCheckInCutoffMinutes: cutoff ? toMinutes(cutoff) : null, holidays });
+      const result = await updateAttendancePolicy({ ...(policy || {}), lateCheckInCutoffMinutes: lateMinutes, halfDayCheckInCutoffMinutes: halfDayMinutes, holidays });
       onSaved?.(result.policy || null);
       setMessage("Saved");
     } catch (error) {
@@ -43,9 +55,14 @@ const WorkCalendarPanel = ({ policy, onSaved, cardClass, cardHeaderClass, fieldC
     <section className={cardClass}>
       <div className={cardHeaderClass}>
         <CalendarOff size={16} className="text-blue-600" />
-        <h4 className="flex-1 text-[14px] font-semibold text-slate-900">Half day &amp; holidays</h4>
+        <h4 className="flex-1 text-[14px] font-semibold text-slate-900">Late, half day &amp; holidays</h4>
       </div>
       <div className="space-y-4 p-5 text-[13px]">
+        <label className="block">
+          <span className="font-semibold text-slate-700">Late check-in after</span>
+          <span className="mt-0.5 block text-[12px] text-slate-500">Anyone who checks in after this time is marked late. Checking in at exactly this time is on time.</span>
+          <input type="time" required value={lateCutoff} onChange={(e) => setLateCutoff(e.target.value)} className={`${fieldClass} mt-1`} />
+        </label>
         <label className="block">
           <span className="font-semibold text-slate-700">Half-day cutoff</span>
           <span className="mt-0.5 block text-[12px] text-slate-500">Checking in at or after this time makes the day a half day - and only a half day, never also a late check-in. Leave empty to switch off.</span>

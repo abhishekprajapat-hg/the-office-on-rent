@@ -260,7 +260,7 @@ export const AttendanceScreen = () => {
           <ListRow title="Team attendance" subtitle="Who is in, late or on leave today" left={<IconTile icon="people-circle" tone="primary" />} chevron onPress={() => navigation.navigate("TeamAttendance")} />
         ) : null}
         {isManagement(authUser?.role) && canDoPageAction(authUser, authAccess, "attendance", "edit") ? (
-          <ListRow title="Holidays & half day" subtitle="Company holidays and the half-day cutoff" left={<IconTile icon="calendar-clear" tone="primary" />} chevron onPress={() => navigation.navigate("WorkCalendar")} />
+          <ListRow title="Holidays & late" subtitle="Late check-in time, half-day cutoff and holidays" left={<IconTile icon="calendar-clear" tone="primary" />} chevron onPress={() => navigation.navigate("WorkCalendar")} />
         ) : null}
       </ListCard>
 

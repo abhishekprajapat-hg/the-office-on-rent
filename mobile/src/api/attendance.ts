@@ -6,6 +6,8 @@ export type AttendancePolicy = {
   shiftStartMinutes?: number;
   shiftEndMinutes?: number;
   graceMinutes?: number;
+  /* Checking in after this minute of the day is late. */
+  lateCheckInCutoffMinutes?: number;
   geofenceEnabled?: boolean;
   allowCheckoutDuringBreak?: boolean;
 };

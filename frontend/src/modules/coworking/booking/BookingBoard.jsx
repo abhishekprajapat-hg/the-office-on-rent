@@ -128,7 +128,7 @@ const BookingBoard = () => {
   /*
    * Everything the wing / size / search filters leave standing. The rail reads
    * off this rather than the full floor, so narrowing to Wing B re-answers
-   * "how full is it" for Wing B instead of quietly still describing all 65.
+   * "how full is it" for Wing B instead of quietly still describing all 64.
    */
   const scoped = cabins.filter(passesNonStatus);
 

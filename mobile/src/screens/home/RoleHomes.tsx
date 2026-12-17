@@ -112,7 +112,7 @@ export const AdminHome = () => {
   const pending = (data?.approvals || []).filter((item) => item.status === "PENDING");
   const alerts = (data?.violations?.violations || []).filter((item) => item.active && !item.excused).length;
   const policy = data?.policy;
-  const graceEnd = policy ? (policy.shiftStartMinutes || 0) + (policy.graceMinutes || 0) : undefined;
+  const graceEnd = policy ? (typeof policy.lateCheckInCutoffMinutes === "number" ? policy.lateCheckInCutoffMinutes : (policy.shiftStartMinutes || 0) + (policy.graceMinutes || 0)) : undefined;
   const top = [...(data?.scores || [])].filter((row) => row.performance?.score !== null && row.performance?.score !== undefined).sort((a, b) => (b.performance.score || 0) - (a.performance.score || 0)).slice(0, 3);
   const checkInOf = new Map(rows.map((row) => [row.user._id, row.attendance?.checkInAt]));
 

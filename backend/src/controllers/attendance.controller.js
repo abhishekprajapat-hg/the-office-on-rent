@@ -54,7 +54,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_DAY_PRODUCTIVE_MINUTES = 4 * 60;
 const FULL_DAY_PRODUCTIVE_MINUTES = (7 * 60) + 30;
 const AUTO_CHECKOUT_WORKED_MINUTES = 10 * 60;
-const LATE_CHECK_IN_CUTOFF_MINUTES = 11 * 60;
+// Fallback only: the company's own cutoff lives on its attendance policy
+// (lateCheckInCutoffMinutes), which an admin or manager sets from the UI.
+const LATE_CHECK_IN_CUTOFF_MINUTES = (10 * 60) + 30; // 10:30 AM
 const DEFAULT_OFFICE_RADIUS_METERS = Math.min(
   5000,
   Math.max(10, Number.parseInt(process.env.ATTENDANCE_OFFICE_RADIUS_METERS || "200", 10) || 200),
@@ -81,6 +83,7 @@ const DEFAULT_POLICY = Object.freeze({
   fullDayMinutes: 450,
   weeklyOffDays: [0],
   halfDayCheckInCutoffMinutes: 840,
+  lateCheckInCutoffMinutes: LATE_CHECK_IN_CUTOFF_MINUTES,
   holidays: [],
   allowCheckoutDuringBreak: true,
   geofenceEnabled: DEFAULT_GEOFENCE_ENABLED,
@@ -409,7 +412,7 @@ const buildAttendanceSummary = ({
         ? Math.min(100, Math.round((attendedDays / workingDaysElapsed) * 100))
         : 0,
       punctualityPercent: checkedInDays ? Math.round((onTimeDays / checkedInDays) * 100) : 0,
-      lateCheckInCutoffMinutes: LATE_CHECK_IN_CUTOFF_MINUTES,
+      lateCheckInCutoffMinutes: toPolicyView(policy || DEFAULT_POLICY).lateCheckInCutoffMinutes,
       totalWorkedMinutes,
       totalWorkedHours: Math.round((totalWorkedMinutes / 60) * 100) / 100,
       totalBreakMinutes,
@@ -633,6 +636,11 @@ const toPolicyView = (policy = null) => {
     halfDayCheckInCutoffMinutes: source.halfDayCheckInCutoffMinutes === null
       ? null
       : clampInteger(toInteger(source.halfDayCheckInCutoffMinutes, DEFAULT_POLICY.halfDayCheckInCutoffMinutes), 0, 1439),
+    lateCheckInCutoffMinutes: clampInteger(
+      toInteger(source.lateCheckInCutoffMinutes, DEFAULT_POLICY.lateCheckInCutoffMinutes),
+      0,
+      1439,
+    ),
     holidays: require("../services/workCalendar").normalizeHolidays(source.holidays),
     allowCheckoutDuringBreak:
       Object.prototype.hasOwnProperty.call(source || {}, "allowCheckoutDuringBreak")
@@ -746,7 +754,7 @@ const isLateCheckInTime = (checkInAt, policy = DEFAULT_POLICY) => {
   if (!safeCheckInAt) return false;
   const safePolicy = toPolicyView(policy || DEFAULT_POLICY);
   return toMinutesOfDayInTimezone(safeCheckInAt, safePolicy.timezone)
-    > LATE_CHECK_IN_CUTOFF_MINUTES;
+    > safePolicy.lateCheckInCutoffMinutes;
 };
 
 const applyWorkingSnapshot = (
@@ -1247,6 +1255,18 @@ exports.upsertAttendancePolicy = async (req, res) => {
 
     if (!payload.weeklyOffDays.length) {
       payload.weeklyOffDays = [...DEFAULT_POLICY.weeklyOffDays];
+    }
+    // Late cutoff: only changed when the request sends it, so a screen that
+    // saves other policy fields never resets it.
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "lateCheckInCutoffMinutes")) {
+      const lateCutoff = toInteger(req.body.lateCheckInCutoffMinutes, Number.NaN);
+      if (!Number.isInteger(lateCutoff) || lateCutoff < 0 || lateCutoff > 1439) {
+        return res.status(400).json({ message: "Late check-in time must be a valid time of day" });
+      }
+      if (payload.halfDayCheckInCutoffMinutes !== null && lateCutoff >= payload.halfDayCheckInCutoffMinutes) {
+        return res.status(400).json({ message: "Late check-in time must be earlier than the half-day cutoff" });
+      }
+      payload.lateCheckInCutoffMinutes = lateCutoff;
     }
     if (
       payload.geofenceEnabled

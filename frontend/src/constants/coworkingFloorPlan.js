@@ -296,11 +296,6 @@ export const FLOOR_PLAN_CABINS = [
     "y": 83.792
   },
   {
-    "code": "B22",
-    "x": 35.5,
-    "y": 56.471
-  },
-  {
     "code": "B21",
     "x": 35.5,
     "y": 63.025
@@ -564,12 +559,6 @@ export const FLOOR_PLAN_ROOMS = {
     "top": 59.272,
     "width": 5.78,
     "height": 6.723
-  },
-  "B22": {
-    "left": 32.304,
-    "top": 52.661,
-    "width": 5.78,
-    "height": 6.499
   },
   "C1": {
     "left": 17.419,

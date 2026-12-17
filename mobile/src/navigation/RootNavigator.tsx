@@ -259,7 +259,7 @@ export const RootNavigator = () => {
             {allowed("attendance") ? <Stack.Screen name="AttendanceHistory" component={AttendanceHistoryScreen} options={{ title: "History" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="TeamAttendance" component={TeamAttendanceScreen} options={{ title: "Team attendance" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="MemberAttendance" component={MemberAttendanceScreen} options={{ title: "Attendance" }} /> : null}
-            {action("attendance", "edit") && isManagement(user.role) ? <Stack.Screen name="WorkCalendar" component={WorkCalendarScreen} options={{ title: "Holidays & half day" }} /> : null}
+            {action("attendance", "edit") && isManagement(user.role) ? <Stack.Screen name="WorkCalendar" component={WorkCalendarScreen} options={{ title: "Holidays & late" }} /> : null}
             {allowed("attendance") && isManagement(user.role) ? <Stack.Screen name="Offices" component={OfficesScreen} options={{ title: "Offices" }} /> : null}
             {allowed("leads") && isManagement(user.role) ? <Stack.Screen name="LeadPool" component={LeadPoolScreen} options={{ title: "Lead pool" }} /> : null}
             {allowed("inventory") && user.role !== "CHANNEL_PARTNER" ? <Stack.Screen name="Contacts" component={ContactsScreen} options={{ title: "Contacts database" }} /> : null}

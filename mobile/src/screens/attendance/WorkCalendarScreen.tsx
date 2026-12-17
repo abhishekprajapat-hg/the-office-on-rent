@@ -18,12 +18,13 @@ const minutesToDate = (minutes: number) => {
 };
 
 /*
- * Half-day cutoff and company holidays (requirements 16 Oct 2026, 4.2/4.4),
- * the web's WorkCalendarPanel. Saved on the attendance policy.
+ * Late check-in time, half-day cutoff and company holidays (requirements
+ * 16 Oct 2026, 4.2/4.4), the web's WorkCalendarPanel. Saved on the attendance policy.
  */
 export const WorkCalendarScreen = () => {
   const { colors } = useTheme();
   const { data, error, loading, refresh } = useQuery(() => getAttendancePolicy());
+  const [lateCutoff, setLateCutoff] = useState<Date | null>(minutesToDate(630));
   const [cutoffOn, setCutoffOn] = useState(true);
   const [cutoff, setCutoff] = useState<Date | null>(minutesToDate(840));
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -37,6 +38,7 @@ export const WorkCalendarScreen = () => {
     if (!data) return;
     const policy = data;
     const minutes = policy.halfDayCheckInCutoffMinutes;
+    setLateCutoff(minutesToDate(typeof policy.lateCheckInCutoffMinutes === "number" ? policy.lateCheckInCutoffMinutes : 630));
     setCutoffOn(minutes !== null);
     setCutoff(minutesToDate(minutes ?? 840));
     setHolidays((policy.holidays || []).map((h) => ({ date: h.date, name: h.name || "Holiday" })));
@@ -54,14 +56,29 @@ export const WorkCalendarScreen = () => {
   };
 
   const save = async () => {
-    setSaving(true);
     setMessage(null);
     setProblem(null);
+    if (!lateCutoff) {
+      setProblem("Set the late check-in time.");
+      return;
+    }
+    const lateMinutes = lateCutoff.getHours() * 60 + lateCutoff.getMinutes();
+    const halfDayMinutes = cutoffOn && cutoff ? cutoff.getHours() * 60 + cutoff.getMinutes() : null;
+    if (halfDayMinutes !== null && lateMinutes >= halfDayMinutes) {
+      setProblem("Late check-in time must be earlier than the half-day cutoff.");
+      return;
+    }
+    setSaving(true);
     try {
+      // Send the whole policy back so saving here never resets the shift,
+      // geofence or other settings to their defaults.
       await updateAttendancePolicy({
-        halfDayCheckInCutoffMinutes: cutoffOn && cutoff ? cutoff.getHours() * 60 + cutoff.getMinutes() : null,
+        ...(data || {}),
+        lateCheckInCutoffMinutes: lateMinutes,
+        halfDayCheckInCutoffMinutes: halfDayMinutes,
         holidays,
       });
+      refresh();
       setMessage("Saved");
     } catch (err) {
       setProblem(errorMessage(err));
@@ -72,6 +89,14 @@ export const WorkCalendarScreen = () => {
 
   return (
     <Body>
+      <Card>
+        <Text variant="heading">Late check-in</Text>
+        <Text variant="small" color="muted" style={styles.help}>
+          Anyone who checks in after this time is marked late. Checking in at exactly this time is on time.
+        </Text>
+        <DateTimeField label="Late after" mode="time" value={lateCutoff} onChange={setLateCutoff} icon="alarm-outline" />
+      </Card>
+
       <Card>
         <Text variant="heading">Half-day cutoff</Text>
         <Text variant="small" color="muted" style={styles.help}>
